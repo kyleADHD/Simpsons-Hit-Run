@@ -426,7 +426,7 @@ void SuperSprintContext::OnUpdate( unsigned int elapsedTime )
 {
     if( m_state != S_SUSPENDED )
     {
-        float timeins = (float)(elapsedTime) / 1000.0f;
+        float timeins = GetGame()->GetFramePacer().SecondsFor( elapsedTime );
         GetAvatarManager()->Update( timeins );
 
         GetCharacterManager()->GarbageCollect( );

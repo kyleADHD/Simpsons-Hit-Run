@@ -24,6 +24,7 @@
 #include <ai/vehicle/vehicleairender.h>
 
 #include <camera/animatedcam.h>
+#include <main/game.h>
 #include <camera/debugcam.h>
 #include <camera/followcam.h> 
 #include <camera/relativeanimatedcam.h>
@@ -477,7 +478,7 @@ void GameplayContext::OnUpdate( unsigned int elapsedTime )
 
     if( !m_PausedAllButPresentation )
     {
-        float timeins = (float)(elapsedTime) / 1000.0f;
+        float timeins = GetGame()->GetFramePacer().SecondsFor( elapsedTime );
 
         BEGIN_PROFILE("GameplayManager");
         if ( m_state != S_SUSPENDED )

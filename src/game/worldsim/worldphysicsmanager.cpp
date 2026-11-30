@@ -14,6 +14,7 @@
 //========================================
 
 #include <raddebug.hpp>
+#include <main/game.h>
 
 #include <simcommon/simstatearticulated.hpp>         
 #include <simcommon/simenvironment.hpp>         
@@ -1193,8 +1194,9 @@ void WorldPhysicsManager::Update(unsigned int timeDeltaMilliSeconds)
 
     mLastTime = timeDeltaMilliSeconds;
 
-    float substep = (float(timeDeltaMilliSeconds) * 0.001f) / float(numSubsteps);
-    float dt = static_cast<float>(timeDeltaMilliSeconds) * 0.001f;
+    // Unrounded frame time when this is the frame's own delta.
+    float dt = GetGame()->GetFramePacer().SecondsFor( timeDeltaMilliSeconds );
+    float substep = dt / float(numSubsteps);
 
     // cap
     if(numSubsteps > 10)

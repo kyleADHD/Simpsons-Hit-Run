@@ -433,7 +433,15 @@ CementFileHandle LoadingManager::RegisterCementLibrary( const char* filename )
         }
     }
 
+    // Release builds compile the assert out, and carrying on would write past
+    // the end of mCementLibraries into whatever the heap put next.
     rAssertMsg( ( i < MAX_CEMENT_LIBRARIES ), "Too many cement libraries\n" );
+    if( i >= MAX_CEMENT_LIBRARIES )
+    {
+        rReleasePrintf( "Cannot register %s: all %d cement library slots are in use\n",
+                        filename, MAX_CEMENT_LIBRARIES );
+        return( -1 );
+    }
 
     //
     // Put a file handler into the queue so that we'll wait until this
@@ -491,6 +499,10 @@ MEMTRACK_POP_GROUP("LoadingManager");
 void LoadingManager::UnregisterCementLibrary( CementFileHandle handle )
 {
     rAssert( handle >= 0 );
+    if( handle < 0 || handle >= MAX_CEMENT_LIBRARIES )
+    {
+        return; // registration failed
+    }
     //rAssert( mCementLibraries[handle].library != NULL );
 
     //

@@ -170,13 +170,10 @@ class LoadingManager : public FileHandler::LoadFileCallback
 #endif
 
         //
-        // Store cement libraries
+        // Store cement libraries. Sound alone registers 9 archives plus
+        // one per dialogue archive (3 for English), so 10 was too few.
         //
-#ifdef RAD_UWP
-        static const int MAX_CEMENT_LIBRARIES = 15;
-#else
-        static const int MAX_CEMENT_LIBRARIES = 10;
-#endif
+        static const int MAX_CEMENT_LIBRARIES = 16;
         CementLibraryStruct mCementLibraries[MAX_CEMENT_LIBRARIES];
 };
 

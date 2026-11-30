@@ -498,7 +498,7 @@ void Game::Run()
     };
 #endif
 
-    unsigned time = radTimeGetMilliseconds();
+    mFramePacer.Start();
     while( !mExitNow )
     {
 #ifdef RAD_WIN32
@@ -510,9 +510,7 @@ void Game::Run()
 
         BEGIN_PROFILE( "GameLoop" )
 
-        unsigned newTime =  radTimeGetMilliseconds();
-        unsigned elapsed = newTime - time;
-        time = newTime;
+        const unsigned elapsed = mFramePacer.BeginFrame();
 
         //
         // Service the windows message loop.
@@ -656,6 +654,10 @@ void Game::Run()
                 flushSamples();
         }
 #endif
+
+        // Runs after the frame report sample so the report shows work time,
+        // not time spent waiting.
+        mFramePacer.LimitFrameRate();
     }
 #ifdef RAD_WIN32
     if( report )

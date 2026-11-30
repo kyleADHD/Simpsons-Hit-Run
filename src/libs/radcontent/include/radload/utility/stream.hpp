@@ -10,6 +10,7 @@
 #define RADLOADSTREAM_HPP
 
 #include <radload/loader.hpp>
+#include <atomic>
 
 struct IRadFile;
 struct IRadThreadSemaphore;
@@ -89,7 +90,9 @@ protected:
     
     void WaitForCompletion();
 
-    bool m_bDone;
+    // Set by the file system's completion callback on the main thread
+    // while the load thread waits on it.
+    std::atomic<bool> m_bDone;
     bool m_bSync;
     float m_yieldMillis;
     unsigned int m_yieldSize;

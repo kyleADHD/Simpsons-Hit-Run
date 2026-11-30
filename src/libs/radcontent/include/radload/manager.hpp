@@ -9,6 +9,7 @@
 #include <radload/radload.hpp>
 #include <radload/loader.hpp>
 #include <radthread.hpp>
+#include <mutex>
 
 template <class T> class RefHashTable;
 template <class T> class RefQueue;
@@ -90,7 +91,11 @@ protected:
     RefHashTable<radLoadDataLoader>* m_pDataLoaders;
 
     RefQueue<radLoadObject>* m_pLoadQueue;
+    // Filled on the load thread and drained on the main thread in
+    // Service(). m_pMutex is held for whole file loads, so the queue has
+    // its own lock to keep Service() from waiting on a load.
     RefQueue<radLoadCallback>* m_pCallbacks;
+    std::mutex m_callbackMutex;
     
     IRadThread* m_pThread;
     IRadThreadSemaphore* m_pSemaphore;

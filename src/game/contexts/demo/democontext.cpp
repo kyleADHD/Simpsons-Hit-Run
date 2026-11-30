@@ -464,7 +464,7 @@ void DemoContext::OnUpdate( unsigned int elapsedTime )
 
         if ( cont )
         {
-            float timeins = (float)(elapsedTime) / 1000.0f;
+            float timeins = GetGame()->GetFramePacer().SecondsFor( elapsedTime );
             GetAvatarManager()->Update( timeins );
 
             GetCharacterManager()->GarbageCollect( );

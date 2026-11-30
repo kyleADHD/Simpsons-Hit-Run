@@ -33,6 +33,10 @@
 #include <radstring.hpp>
 #include <radmemorymonitor.hpp>
 #include <directinputcontroller.hpp>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <SDL2/SDL.h>
 
 
 //============================================================================
@@ -2112,6 +2116,496 @@ class radControllerDirectInput
     radRef< IRadString >            m_xIString_Location;
 };
 
+//============================================================================
+// SDL GameController gamepads
+//============================================================================
+//
+// Gamepads that SDL recognises are read through SDL's GameController API
+// instead of DirectInput. This gives hot-plug support, separate rumble
+// motors, and SDL's mapping database for controllers DirectInput reports
+// with an odd layout.
+//
+// The game binds gamepad inputs by DirectInput object type and offset, and
+// those bindings are saved in simpsons.ini. To keep them working, each SDL
+// pad presents the same layout DirectInput gives an XInput controller:
+//
+//   X/Y axes     left stick          Rx/Ry axes   right stick
+//   Z axis       both triggers (left trigger above centre, right below)
+//   Buttons 0-9  A B X Y LB RB Back Start LS RS
+//   POV 0        d-pad
+//
+// SDL state is converted to DirectInput raw values and fed through
+// radControllerInputPointDirectInput, so tolerance, range, Y inversion and
+// time-in-state behave exactly as they do for DirectInput devices.
+//
+// Set SRR2_GAMEPAD_BACKEND=dinput to read every gamepad through DirectInput.
+//============================================================================
+
+static bool radControllerUseSdlGamepads( void )
+{
+    const char* backend = ::getenv( "SRR2_GAMEPAD_BACKEND" );
+    return backend == NULL || _stricmp( backend, "dinput" ) != 0;
+}
+
+// DirectInput packs the USB vendor and product IDs into guidProduct.Data1.
+static bool radControllerIsSdlGamepadDevice( LPCDIDEVICEINSTANCE pDidi )
+{
+    const int numJoysticks = SDL_NumJoysticks( );
+    for ( int i = 0; i < numJoysticks; i++ )
+    {
+        if ( SDL_IsGameController( i ) &&
+             pDidi->guidProduct.Data1 == MAKELONG( SDL_JoystickGetDeviceVendor( i ), SDL_JoystickGetDeviceProduct( i ) ) )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+//============================================================================
+// Component: radControllerOutputPointSDLMotor
+//============================================================================
+// A rumble motor. The game sets a gain from 0 to 1; the controller sends it
+// to SDL on its next poll.
+
+class radControllerOutputPointSDLMotor
+    :
+    public IRadControllerOutputPoint,
+    public radRefCount
+{
+public:
+
+    IMPLEMENT_REFCOUNTED( "radControllerOutputPointSDLMotor" )
+
+    radControllerOutputPointSDLMotor( const char* pName )
+        :
+        radRefCount( 0 ),
+        m_pName( pName ),
+        m_Gain( 0.0f )
+    {
+        radMemoryMonitorIdentifyAllocation( this, g_nameFTech, "radControllerOutputPointSDLMotor" );
+    }
+
+    virtual const char * GetName( void ) { return m_pName; }
+    virtual const char * GetType( void ) { return "Analog"; }
+    virtual float GetGain( void ) { return m_Gain; }
+
+    virtual void SetGain( float value )
+    {
+        m_Gain = value < 0.0f ? 0.0f : ( value > 1.0f ? 1.0f : value );
+    }
+
+    // DirectInput force feedback effects do not apply to SDL rumble.
+    virtual long GetOffset( void ) const { return 0; }
+    virtual void UpdateEffect( const DIEFFECT* ) { }
+    virtual void Start( void ) { }
+    virtual void Stop( void ) { m_Gain = 0.0f; }
+    virtual void ReleaseEffect( void ) { }
+
+private:
+
+    const char* m_pName;
+    float       m_Gain;
+};
+
+//============================================================================
+// Component: radControllerSDLGamepad
+//============================================================================
+
+class radControllerSDLGamepad
+    :
+    public IRadControllerDirectInput,
+    public radRefCount
+{
+public:
+
+    IMPLEMENT_REFCOUNTED( "radControllerSDLGamepad" )
+
+    radControllerSDLGamepad( SDL_GameController* pController, unsigned int joystickNumber )
+        :
+        radRefCount( 0 ),
+        m_pController( pController ),
+        m_InstanceId( SDL_JoystickInstanceID( SDL_GameControllerGetJoystick( pController ) ) ),
+        m_pLeftMotor( NULL ),
+        m_pRightMotor( NULL ),
+        m_SentLowFrequency( 0 ),
+        m_SentHighFrequency( 0 ),
+        m_LastRumbleTime( 0 )
+    {
+        radMemoryMonitorIdentifyAllocation( this, g_nameFTech, "radControllerSDLGamepad" );
+
+        sprintf( m_Location, "Joystick%u", joystickNumber );
+
+        const char* name = SDL_GameControllerName( pController );
+        strncpy( m_Name, name != NULL ? name : "Gamepad", sizeof( m_Name ) - 1 );
+        m_Name[ sizeof( m_Name ) - 1 ] = '\0';
+
+        ::radObjectListCreate( & m_xIOl_InputPoints, g_ControllerSystemAllocator );
+        ::radObjectListCreate( & m_xIOl_OutputPoints, g_ControllerSystemAllocator );
+        rAssert( m_xIOl_InputPoints != NULL && m_xIOl_OutputPoints != NULL );
+
+        AddAxis( GUID_XAxis,  DIJOFS_X,  0, "X Axis" );
+        AddAxis( GUID_YAxis,  DIJOFS_Y,  1, "Y Axis" );
+        AddAxis( GUID_ZAxis,  DIJOFS_Z,  2, "Z Axis" );
+        AddAxis( GUID_RxAxis, DIJOFS_RX, 3, "X Rotation" );
+        AddAxis( GUID_RyAxis, DIJOFS_RY, 4, "Y Rotation" );
+
+        static const char* const s_ButtonNames[ NumButtons ] =
+        {
+            "Button 0", "Button 1", "Button 2", "Button 3", "Button 4",
+            "Button 5", "Button 6", "Button 7", "Button 8", "Button 9"
+        };
+        for ( unsigned int i = 0; i < NumButtons; i++ )
+        {
+            AddPoint( GUID_Button, DIJOFS_BUTTON( i ), DIDFT_PSHBUTTON | DIDFT_MAKEINSTANCE( i ), s_ButtonNames[ i ] );
+        }
+
+        AddPoint( GUID_POV, DIJOFS_POV( 0 ), DIDFT_POV | DIDFT_MAKEINSTANCE( 0 ), "Hat Switch" );
+
+        if ( SDL_GameControllerHasRumble( pController ) )
+        {
+            m_pLeftMotor = new( g_ControllerSystemAllocator ) radControllerOutputPointSDLMotor( "LeftMotor" );
+            m_pRightMotor = new( g_ControllerSystemAllocator ) radControllerOutputPointSDLMotor( "RightMotor" );
+            m_xIOl_OutputPoints->AddObject( static_cast< IRefCount * >( m_pLeftMotor ) );
+            m_xIOl_OutputPoints->AddObject( static_cast< IRefCount * >( m_pRightMotor ) );
+        }
+
+        // Start every point from the pad's current state.
+        unsigned int index = 0;
+        IRadControllerInputPointDirectInput * pPoint;
+        m_xIOl_InputPoints->Reset( );
+        while ( ( pPoint = reinterpret_cast< IRadControllerInputPointDirectInput * >( m_xIOl_InputPoints->GetNext( ) ) ) )
+        {
+            pPoint->iInitialize( m_Offsets[ index ], ReadRawValue( index ), true );
+            index++;
+        }
+    }
+
+    ~radControllerSDLGamepad( void )
+    {
+        Close( );
+    }
+
+    SDL_JoystickID GetInstanceId( void ) const { return m_InstanceId; }
+
+    // Called when SDL reports the pad was unplugged. The game may still hold
+    // references, so the object stays valid and reports itself disconnected.
+    void Close( void )
+    {
+        if ( m_pController != NULL )
+        {
+            SDL_GameControllerRumble( m_pController, 0, 0, 0 );
+            SDL_GameControllerClose( m_pController );
+            m_pController = NULL;
+        }
+    }
+
+    //------------------------------------------------------------------------
+    // IRadController
+    //------------------------------------------------------------------------
+
+    virtual bool IsConnected( void )
+    {
+        return m_pController != NULL && SDL_GameControllerGetAttached( m_pController ) == SDL_TRUE;
+    }
+
+    virtual const char * GetType( void ) { return m_Name; }
+    virtual const char * GetClassification( void ) { return "Joystick"; }
+    virtual const char * GetLocation( void ) { return m_Location; }
+
+    virtual unsigned int GetNumberOfInputPointsOfType( const char * pType )
+    {
+        return CountOfType< IRadControllerInputPoint >( m_xIOl_InputPoints, pType );
+    }
+
+    virtual unsigned int GetNumberOfOutputPointsOfType( const char * pType )
+    {
+        return CountOfType< IRadControllerOutputPoint >( m_xIOl_OutputPoints, pType );
+    }
+
+    virtual IRadControllerInputPoint * GetInputPointByTypeAndIndex( const char * pType, unsigned int index )
+    {
+        return FindByTypeAndIndex< IRadControllerInputPoint >( m_xIOl_InputPoints, pType, index );
+    }
+
+    virtual IRadControllerOutputPoint * GetOutputPointByTypeAndIndex( const char * pType, unsigned int index )
+    {
+        return FindByTypeAndIndex< IRadControllerOutputPoint >( m_xIOl_OutputPoints, pType, index );
+    }
+
+    virtual IRadControllerInputPoint * GetInputPointByName( const char * pName )
+    {
+        return FindByName< IRadControllerInputPoint >( m_xIOl_InputPoints, pName );
+    }
+
+    virtual IRadControllerOutputPoint * GetOutputPointByName( const char * pName )
+    {
+        return FindByName< IRadControllerOutputPoint >( m_xIOl_OutputPoints, pName );
+    }
+
+    virtual unsigned int GetNumberOfInputPoints( void ) { return m_xIOl_InputPoints->GetSize( ); }
+
+    virtual IRadControllerInputPoint * GetInputPointByIndex( unsigned int index )
+    {
+        return reinterpret_cast< IRadControllerInputPoint * >( m_xIOl_InputPoints->GetAt( index ) );
+    }
+
+    virtual unsigned int GetNumberOfOutputPoints( void ) { return m_xIOl_OutputPoints->GetSize( ); }
+
+    virtual IRadControllerOutputPoint * GetOutputPointByIndex( unsigned int index )
+    {
+        return reinterpret_cast< IRadControllerOutputPoint * >( m_xIOl_OutputPoints->GetAt( index ) );
+    }
+
+    //------------------------------------------------------------------------
+    // IRadControllerDirectInput
+    //------------------------------------------------------------------------
+
+    // SDL keeps the current state; there is no event buffer to size.
+    virtual void iSetBufferTime( unsigned int, unsigned int ) { }
+
+    virtual void iPoll( void )
+    {
+        if ( GetRefCount( ) > 1 && IsConnected( ) )
+        {
+            SendRumble( );
+        }
+    }
+
+    virtual void iVirtualTimeChanged( unsigned int virtualTime, unsigned int )
+    {
+        if ( GetRefCount( ) <= 1 )
+        {
+            return;
+        }
+
+        const bool connected = IsConnected( );
+
+        unsigned int index = 0;
+        IRadControllerInputPointDirectInput * pPoint;
+        m_xIOl_InputPoints->Reset( );
+        while ( ( pPoint = reinterpret_cast< IRadControllerInputPointDirectInput * >( m_xIOl_InputPoints->GetNext( ) ) ) )
+        {
+            // A disconnected pad reads as centred and released.
+            pPoint->iHandleEvent( m_Offsets[ index ], connected ? ReadRawValue( index ) : RestingValue( index ), virtualTime );
+            pPoint->iVirtualTimeChanged( virtualTime );
+            index++;
+        }
+    }
+
+    virtual void iVirtualTimeReMapped( unsigned int virtualTime )
+    {
+        IRadControllerInputPointDirectInput * pPoint;
+        m_xIOl_InputPoints->Reset( );
+        while ( ( pPoint = reinterpret_cast< IRadControllerInputPointDirectInput * >( m_xIOl_InputPoints->GetNext( ) ) ) )
+        {
+            pPoint->iVirtualTimeReMapped( virtualTime );
+        }
+    }
+
+private:
+
+    enum
+    {
+        NumAxes    = 5,
+        NumButtons = 10,
+        PovIndex   = NumAxes + NumButtons,
+        NumPoints  = PovIndex + 1,
+
+        // SDL rumble stops by itself after the duration it is given. Resend
+        // well before that while a motor is running.
+        RumbleDurationMs = 250,
+        RumbleRefreshMs  = 100
+    };
+
+    void AddAxis( const GUID& type, unsigned int offset, unsigned int instance, const char* pName )
+    {
+        AddPoint( type, offset, DIDFT_ABSAXIS | DIDFT_MAKEINSTANCE( instance ), pName );
+    }
+
+    void AddPoint( const GUID& type, unsigned int offset, DWORD diType, const char* pName )
+    {
+        DIDEVICEOBJECTINSTANCE doi;
+        ::ZeroMemory( & doi, sizeof( doi ) );
+        doi.dwSize = sizeof( doi );
+        doi.guidType = type;
+        doi.dwOfs = offset;
+        doi.dwType = diType;
+        strncpy( doi.tszName, pName, sizeof( doi.tszName ) - 1 );
+
+        const unsigned int index = m_xIOl_InputPoints->GetSize( );
+        rAssert( index < NumPoints );
+        m_Offsets[ index ] = offset;
+
+        IRefCount * pObject = static_cast< IRefCount * >(
+            new( g_ControllerSystemAllocator ) radControllerInputPointDirectInput( NULL, & doi, offset ) );
+        m_xIOl_InputPoints->AddObject( pObject );
+    }
+
+    // SDL sticks run -32768..32767 with down and right positive, the same
+    // directions as DirectInput's 0..65535.
+    static unsigned int StickToRaw( Sint16 value )
+    {
+        return static_cast< unsigned int >( static_cast< int >( value ) + 32768 );
+    }
+
+    unsigned int ReadRawValue( unsigned int index ) const
+    {
+        SDL_GameController* pad = m_pController;
+
+        switch ( index )
+        {
+            case 0: return StickToRaw( SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_LEFTX ) );
+            case 1: return StickToRaw( SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_LEFTY ) );
+            case 2:
+            {
+                // Triggers run 0..32767. Combine them the way XInput does
+                // for DirectInput: left above centre, right below.
+                const int left = SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT );
+                const int right = SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT );
+                const int z = 32768 + left - right;
+                return static_cast< unsigned int >( z < 0 ? 0 : ( z > 65535 ? 65535 : z ) );
+            }
+            case 3: return StickToRaw( SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_RIGHTX ) );
+            case 4: return StickToRaw( SDL_GameControllerGetAxis( pad, SDL_CONTROLLER_AXIS_RIGHTY ) );
+            case PovIndex: return ReadPov( );
+            default: break;
+        }
+
+        static const SDL_GameControllerButton s_Buttons[ NumButtons ] =
+        {
+            SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
+            SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
+            SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
+            SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
+            SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK
+        };
+
+        rAssert( index >= NumAxes && index < PovIndex );
+        return SDL_GameControllerGetButton( pad, s_Buttons[ index - NumAxes ] ) ? 0x80 : 0;
+    }
+
+    // Hundredths of a degree clockwise from up, or -1 when centred.
+    unsigned int ReadPov( void ) const
+    {
+        const int x = SDL_GameControllerGetButton( m_pController, SDL_CONTROLLER_BUTTON_DPAD_RIGHT ) -
+                      SDL_GameControllerGetButton( m_pController, SDL_CONTROLLER_BUTTON_DPAD_LEFT );
+        const int y = SDL_GameControllerGetButton( m_pController, SDL_CONTROLLER_BUTTON_DPAD_DOWN ) -
+                      SDL_GameControllerGetButton( m_pController, SDL_CONTROLLER_BUTTON_DPAD_UP );
+
+        // Indexed by [y + 1][x + 1].
+        static const int s_Angles[ 3 ][ 3 ] =
+        {
+            { 31500,     0,  4500 },
+            { 27000,    -1,  9000 },
+            { 22500, 18000, 13500 }
+        };
+        return static_cast< unsigned int >( s_Angles[ y + 1 ][ x + 1 ] );
+    }
+
+    static unsigned int RestingValue( unsigned int index )
+    {
+        if ( index < NumAxes )
+        {
+            return 32768;
+        }
+        return index == PovIndex ? static_cast< unsigned int >( -1 ) : 0;
+    }
+
+    void SendRumble( void )
+    {
+        if ( m_pLeftMotor == NULL || m_pRightMotor == NULL )
+        {
+            return;
+        }
+
+        // The left motor is the heavy, low-frequency one.
+        const Uint16 low = static_cast< Uint16 >( m_pLeftMotor->GetGain( ) * 65535.0f );
+        const Uint16 high = static_cast< Uint16 >( m_pRightMotor->GetGain( ) * 65535.0f );
+        const unsigned int now = radTimeGetMilliseconds( );
+
+        const bool changed = low != m_SentLowFrequency || high != m_SentHighFrequency;
+        const bool running = low != 0 || high != 0;
+
+        if ( changed || ( running && now - m_LastRumbleTime >= RumbleRefreshMs ) )
+        {
+            SDL_GameControllerRumble( m_pController, low, high, running ? RumbleDurationMs : 0 );
+            m_SentLowFrequency = low;
+            m_SentHighFrequency = high;
+            m_LastRumbleTime = now;
+        }
+    }
+
+    template< typename T >
+    static unsigned int CountOfType( IRadObjectList* pList, const char* pType )
+    {
+        rAssert( pType != NULL );
+        unsigned int count = 0;
+        T* pItem;
+        pList->Reset( );
+        while ( ( pItem = reinterpret_cast< T* >( pList->GetNext( ) ) ) )
+        {
+            if ( strcmp( pItem->GetType( ), pType ) == 0 )
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    template< typename T >
+    static T* FindByTypeAndIndex( IRadObjectList* pList, const char* pType, unsigned int index )
+    {
+        rAssert( pType != NULL );
+        unsigned int count = 0;
+        T* pItem;
+        pList->Reset( );
+        while ( ( pItem = reinterpret_cast< T* >( pList->GetNext( ) ) ) )
+        {
+            if ( strcmp( pItem->GetType( ), pType ) == 0 )
+            {
+                if ( count == index )
+                {
+                    return pItem;
+                }
+                count++;
+            }
+        }
+        return NULL;
+    }
+
+    template< typename T >
+    static T* FindByName( IRadObjectList* pList, const char* pName )
+    {
+        rAssert( pName != NULL );
+        T* pItem;
+        pList->Reset( );
+        while ( ( pItem = reinterpret_cast< T* >( pList->GetNext( ) ) ) )
+        {
+            if ( strcmp( pItem->GetName( ), pName ) == 0 )
+            {
+                return pItem;
+            }
+        }
+        return NULL;
+    }
+
+    SDL_GameController*               m_pController;
+    SDL_JoystickID                    m_InstanceId;
+    char                              m_Location[ 32 ];
+    char                              m_Name[ 128 ];
+    unsigned int                      m_Offsets[ NumPoints ];
+
+    radRef< IRadObjectList >          m_xIOl_InputPoints;
+    radRef< IRadObjectList >          m_xIOl_OutputPoints;
+    radControllerOutputPointSDLMotor* m_pLeftMotor;
+    radControllerOutputPointSDLMotor* m_pRightMotor;
+
+    Uint16                            m_SentLowFrequency;
+    Uint16                            m_SentHighFrequency;
+    unsigned int                      m_LastRumbleTime;
+};
+
 class radControllerSystemDirectInput
     :
     public IRadControllerSystem,
@@ -2141,6 +2635,11 @@ class radControllerSystemDirectInput
         void*        userData
     )
     {
+        if ( m_UseSdlGamepads && radTimeGetMilliseconds( ) - m_LastSdlGamepadScan >= SdlGamepadScanMs )
+        {
+            SyncSdlGamepads( true );
+        }
+
         //
         // This timer "thread" drives the system to buffer controller states.
         // If the client is not using the virtual time system, we also
@@ -2501,8 +3000,18 @@ class radControllerSystemDirectInput
         {
             radControllerSystemDirectInput * pThis = (radControllerSystemDirectInput*) pVoidThis;
 
+            // Leave gamepads SDL can read to SDL so they are not listed
+            // twice. Steering wheels stay on DirectInput for force feedback.
+            const DWORD devType = pDidi->dwDevType & 0xFF;
+            const bool isGamepadType = devType == DI8DEVTYPE_JOYSTICK || devType == DI8DEVTYPE_GAMEPAD ||
+                                       devType == DI8DEVTYPE_FLIGHT || devType == DI8DEVTYPE_1STPERSON;
+            if ( pThis->m_UseSdlGamepads && isGamepadType && radControllerIsSdlGamepadDevice( pDidi ) )
+            {
+                return DIENUM_CONTINUE;
+            }
+
             if (pThis->m_xIOl_Controllers != NULL )
-            {                
+            {
                 IRefCount * pObject = static_cast< IRefCount * >(
                                 new( g_ControllerSystemAllocator )radControllerDirectInput( pDidi, pThis->m_xIDirectInput8 )
                                                                 );
@@ -2533,8 +3042,32 @@ class radControllerSystemDirectInput
         m_VirtualTimeAdjust( 0 ),
         m_EventBufferSize( 16 ),
         m_DefaultConnectionChangeCallback( NULL ),
-        m_pWIControllerConnectionChangeCallback2( NULL )
+        m_pWIControllerConnectionChangeCallback2( NULL ),
+        m_UseSdlGamepads( false ),
+        m_InitializedSdlGamepads( false ),
+        m_LastSdlGamepadScan( 0 )
     {
+        for ( unsigned int i = 0; i < MaxSdlGamepads; i++ )
+        {
+            m_SdlGamepads[ i ] = NULL;
+        }
+
+        if ( radControllerUseSdlGamepads( ) )
+        {
+            if ( SDL_WasInit( SDL_INIT_GAMECONTROLLER ) != 0 )
+            {
+                m_UseSdlGamepads = true;
+            }
+            else if ( SDL_InitSubSystem( SDL_INIT_GAMECONTROLLER ) == 0 )
+            {
+                m_UseSdlGamepads = true;
+                m_InitializedSdlGamepads = true;
+            }
+            else
+            {
+                rDebugPrintf( "SDL GameController init failed, using DirectInput for gamepads: %s\n", SDL_GetError( ) );
+            }
+        }
  
         radMemoryMonitorIdentifyAllocation( this, g_nameFTech, "radControllerSystemDirectInput" );
         //
@@ -2614,6 +3147,16 @@ class radControllerSystemDirectInput
             }
 
             //
+            // Open SDL pads after DirectInput so they take the joystick
+            // numbers DirectInput left free. The callback loop below reports
+            // them along with everything else.
+            //
+            if ( m_UseSdlGamepads )
+            {
+                SyncSdlGamepads( false );
+            }
+
+            //
             // Start a timer to poll, and start it now, phew! nasty.
             //
             m_xITimerList->CreateTimer( &m_xITimer, 1, this );
@@ -2690,6 +3233,16 @@ class radControllerSystemDirectInput
         m_xIOl_Controllers = NULL;
         m_xITimerList = NULL;
 
+        // Pads still referenced elsewhere close themselves when released.
+        for ( unsigned int i = 0; i < MaxSdlGamepads; i++ )
+        {
+            m_SdlGamepads[ i ] = NULL;
+        }
+        if ( m_InitializedSdlGamepads )
+        {
+            SDL_QuitSubSystem( SDL_INIT_GAMECONTROLLER );
+        }
+
         ::CoUninitialize( );
 
         g_ControllerSystemAllocator = RADMEMORY_ALLOC_DEFAULT;
@@ -2715,6 +3268,136 @@ class radControllerSystemDirectInput
     radRef< IRadObjectList >   m_xIOl_Callbacks;
     radRef< IRadTimer >        m_xITimer;
     radRef< IRadTimerList >    m_xITimerList;
+
+    //========================================================================
+    // SDL gamepads
+    //========================================================================
+
+    enum
+    {
+        MaxSdlGamepads = 8,
+
+        // How often to look for pads that were plugged in or removed.
+        SdlGamepadScanMs = 250
+    };
+
+    bool                     m_UseSdlGamepads;
+    bool                     m_InitializedSdlGamepads;
+    unsigned int             m_LastSdlGamepadScan;
+
+    // Not owning; m_xIOl_Controllers holds the references.
+    radControllerSDLGamepad* m_SdlGamepads[ MaxSdlGamepads ];
+
+    static IRefCount* AsRefCount( radControllerSDLGamepad* pPad )
+    {
+        return static_cast< IRefCount * >( static_cast< IRadControllerDirectInput * >( pPad ) );
+    }
+
+    void NotifyConnectionChange( IRadController* pController )
+    {
+        if ( m_xIOl_Callbacks == NULL )
+        {
+            return;
+        }
+
+        IRadWeakInterfaceWrapper * pIRwiw;
+        m_xIOl_Callbacks->Reset( );
+        while ( ( pIRwiw = reinterpret_cast< IRadWeakInterfaceWrapper * >( m_xIOl_Callbacks->GetNext( ) ) ) )
+        {
+            static_cast< IRadControllerConnectionChangeCallback * >( pIRwiw->GetWeakInterface( ) )
+                ->OnControllerConnectionStatusChange( pController );
+        }
+    }
+
+    // The lowest "JoystickN" location no other controller is using. The game
+    // reads player N's gamepad from JoystickN.
+    unsigned int FreeJoystickNumber( void )
+    {
+        char location[ 32 ];
+        for ( unsigned int number = 0; ; number++ )
+        {
+            sprintf( location, "Joystick%u", number );
+            if ( GetControllerAtLocation( location ) == NULL )
+            {
+                return number;
+            }
+        }
+    }
+
+    // Closes pads that were unplugged and opens pads that SDL has found.
+    // notify is false during start-up, when the constructor reports every
+    // controller at once.
+    void SyncSdlGamepads( bool notify )
+    {
+        m_LastSdlGamepadScan = radTimeGetMilliseconds( );
+
+        for ( unsigned int slot = 0; slot < MaxSdlGamepads; slot++ )
+        {
+            radControllerSDLGamepad* pPad = m_SdlGamepads[ slot ];
+            if ( pPad != NULL && !pPad->IsConnected( ) )
+            {
+                // Hold a reference until the callbacks have run.
+                pPad->AddRef( );
+                pPad->Close( );
+                m_SdlGamepads[ slot ] = NULL;
+                m_xIOl_Controllers->RemoveObject( AsRefCount( pPad ) );
+                if ( notify )
+                {
+                    NotifyConnectionChange( pPad );
+                }
+                pPad->Release( );
+            }
+        }
+
+        const int numJoysticks = SDL_NumJoysticks( );
+        for ( int device = 0; device < numJoysticks; device++ )
+        {
+            if ( !SDL_IsGameController( device ) ||
+                 SDL_JoystickGetDeviceType( device ) == SDL_JOYSTICK_TYPE_WHEEL )
+            {
+                continue;
+            }
+
+            const SDL_JoystickID instanceId = SDL_JoystickGetDeviceInstanceID( device );
+            int freeSlot = -1;
+            bool alreadyOpen = false;
+            for ( unsigned int slot = 0; slot < MaxSdlGamepads; slot++ )
+            {
+                if ( m_SdlGamepads[ slot ] == NULL )
+                {
+                    freeSlot = freeSlot < 0 ? static_cast< int >( slot ) : freeSlot;
+                }
+                else if ( m_SdlGamepads[ slot ]->GetInstanceId( ) == instanceId )
+                {
+                    alreadyOpen = true;
+                }
+            }
+
+            if ( alreadyOpen || freeSlot < 0 )
+            {
+                continue;
+            }
+
+            SDL_GameController* pController = SDL_GameControllerOpen( device );
+            if ( pController == NULL )
+            {
+                rDebugPrintf( "SDL_GameControllerOpen failed: %s\n", SDL_GetError( ) );
+                continue;
+            }
+
+            radControllerSDLGamepad* pPad = new( g_ControllerSystemAllocator )
+                radControllerSDLGamepad( pController, FreeJoystickNumber( ) );
+            m_xIOl_Controllers->AddObject( AsRefCount( pPad ) );
+            m_SdlGamepads[ freeSlot ] = pPad;
+
+            rDebugPrintf( "Gamepad connected through SDL: %s at %s\n", pPad->GetType( ), pPad->GetLocation( ) );
+
+            if ( notify )
+            {
+                NotifyConnectionChange( pPad );
+            }
+        }
+    }
 };
 
 

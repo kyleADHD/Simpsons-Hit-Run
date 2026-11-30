@@ -21,6 +21,7 @@ class GameFlow;
 class RenderFlow;
 
 #include <radtime.hpp>
+#include <main/framepacer.h>
 
 class DemoProfiler
 {
@@ -98,6 +99,10 @@ class Game
 
         unsigned int GetFrameCount() const { return mFrameCount; };
 
+        // Timing for the current frame. Use SecondsFor() when converting a
+        // millisecond delta to float seconds.
+        const FramePacer& GetFramePacer() const { return mFramePacer; }
+
         unsigned int GetDemoCount() const { return mDemoCount; };
         void IncrementDemoCount() { ++mDemoCount; };
         void SetTime( unsigned int timeMS ) { mTimeMS = timeMS; };
@@ -126,6 +131,7 @@ class Game
         RenderFlow*     mpRenderFlow;
         
         unsigned int mFrameCount;
+        FramePacer   mFramePacer;
 
         bool        mExitNow;
 

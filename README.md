@@ -21,6 +21,16 @@ $env:SRR2_TEXTURE_UPSCALE = '2'
 
 Use a fresh PowerShell session to run with native textures. Windows saves use the files `Save1` through `Save4` in the game directory.
 
+These environment variables also change the Windows build. Set them before launching `SRR2.exe`, as above.
+
+| Variable | Effect |
+| --- | --- |
+| `SRR2_FPS_LIMIT` | Caps the frame rate, for example `60` or `144`. Accepts 10 to 1000. Unset means no cap. |
+| `SRR2_GAMEPAD_BACKEND` | Set to `dinput` to read gamepads through DirectInput instead of SDL. By default, any gamepad SDL recognises uses SDL, which adds hot-plugging and rumble. |
+| `SRR2_FRAME_REPORT` | Writes per-frame work times to the given CSV path. |
+
+Gamepads read through SDL keep the button layout DirectInput reported for Xbox-style controllers, so bindings saved in `simpsons.ini` still apply.
+
 ## UWP
 
 Use the UWP configuration and the Visual Studio UWP C++ workload for this target. Desktop and UWP builds have different runtime dependencies.

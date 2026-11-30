@@ -1220,6 +1220,7 @@
     <ClCompile Include="..\game\loading\scroobyfilehandler.cpp" />
     <ClCompile Include="..\game\loading\soundfilehandler.cpp" />
     <ClCompile Include="..\game\main\commandlineoptions.cpp" />
+    <ClCompile Include="..\game\main\framepacer.cpp" />
     <ClCompile Include="..\game\main\game.cpp" />
     <ClCompile Include="..\game\main\pchsrr2.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='DebugWindows|Win32'">Create</PrecompiledHeader>

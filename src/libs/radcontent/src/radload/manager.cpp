@@ -180,6 +180,7 @@ void radLoadManager::InternalService()
             radLoadCallback* callback = dynamic_cast<radLoadCallback*>( obj );
             if( callback )
             {
+                std::lock_guard<std::mutex> callbackLock( m_callbackMutex );
                 m_pCallbacks->Push(callback);
             }
             else
@@ -299,7 +300,7 @@ void radLoadManager::Load( radLoadOptions* options, radLoadRequest** request )
 void radLoadManager::Load( const char* filename, radLoadRequest** request )
 {
     radLoadOptions options;
-    options.filename = new char[strlen( filename )];
+    options.filename = new char[strlen( filename ) + 1];
     strcpy( options.filename, filename );
     Load( &options, request );
 }
@@ -381,9 +382,18 @@ void radLoadManager::Service()
         SwitchTasks();
     }
 
-    if(!m_pCallbacks->Empty())
+    radLoadCallback* callback = NULL;
     {
-        radLoadCallback* callback = m_pCallbacks->Pop();
+        std::lock_guard<std::mutex> callbackLock( m_callbackMutex );
+        if( !m_pCallbacks->Empty() )
+        {
+            callback = m_pCallbacks->Pop();
+        }
+    }
+
+    // Run the callback outside the lock; it may queue more loads.
+    if( callback != NULL )
+    {
         callback->Done();
         callback->Release();
     }
