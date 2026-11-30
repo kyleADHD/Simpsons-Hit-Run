@@ -20,11 +20,13 @@
 // Nested Includes
 //===========================================================================
 #include <presentation/gui/guiscreen.h>
+#include <strings/unicodeString.h>
 
 //===========================================================================
 // Forward References
 //===========================================================================
 class CGuiMenu;
+namespace Scrooby { class Text; }
 
 //===========================================================================
 // Interface Definitions
@@ -48,6 +50,9 @@ protected:
 
 private:
     void ApplySettings();
+    void RefreshDisplaySelections();
+    void FinishPreview( bool keep );
+    void UpdatePreviewLabel();
 
 private:
     enum eMenuItem
@@ -62,7 +67,15 @@ private:
     };
 
     CGuiMenu* m_pMenu;
-    bool      m_changedGamma;
+    bool m_changedGamma;
+    Scrooby::Text* m_applyText = nullptr;
+    UnicodeString m_applyLabel;
+    unsigned int m_previewDeadline = 0;
+    unsigned int m_previewSeconds = 0;
+    bool m_previewActive = false;
+    int m_previousResolution = 0;
+    int m_previousBpp = 32;
+    int m_previousMode = 0;
 };
 
 #endif // GUISCREENDISPLAY_H

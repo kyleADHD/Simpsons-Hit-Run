@@ -123,8 +123,6 @@ MessageCallback(GLenum source,
 
 bool pglDisplay ::InitDisplay(const pddiDisplayInit* init)
 {
-    displayInit = *init;
-
     int x = init->xsize;
     int y = init->ysize;
     int bpp = init->bpp;
@@ -135,17 +133,46 @@ bool pglDisplay ::InitDisplay(const pddiDisplayInit* init)
 
     reset = true;
 
-    mode = m;
-    SDL_DisplayMode displayMode = {}, closestMode = {};
-    displayMode.w = x;
-    displayMode.h = y;
-    SDL_DisplayMode* pDisplayMode = SDL_GetClosestDisplayMode(displayInfo->id, &displayMode, &closestMode);
-    if (pDisplayMode)
-        SDL_SetWindowDisplayMode(win, pDisplayMode);
-
 #ifndef __SWITCH__
-    SDL_SetWindowFullscreen(win, mode == PDDI_DISPLAY_FULLSCREEN ? SDL_WINDOW_FULLSCREEN : 0);
+    Uint32 fullscreenFlags = 0;
+    if (m == PDDI_DISPLAY_FULLSCREEN)
+    {
+        SDL_DisplayMode requested = {}, matched = {};
+        requested.w = x;
+        requested.h = y;
+        const int display = SDL_GetWindowDisplayIndex(win);
+        if (!SDL_GetClosestDisplayMode(display, &requested, &matched) ||
+            matched.w != x || matched.h != y ||
+            SDL_SetWindowDisplayMode(win, &matched) < 0)
+        {
+            return false;
+        }
+        fullscreenFlags = SDL_WINDOW_FULLSCREEN;
+    }
+    else if (m == PDDI_DISPLAY_BORDERLESS)
+    {
+        fullscreenFlags = SDL_WINDOW_FULLSCREEN_DESKTOP;
+    }
+
+    if (SDL_SetWindowFullscreen(win, fullscreenFlags) < 0)
+        return false;
+
+    if (m == PDDI_DISPLAY_WINDOW)
+    {
+        int windowWidth, windowHeight;
+        SDL_GetWindowSize(win, &windowWidth, &windowHeight);
+        if (windowWidth != x || windowHeight != y)
+        {
+            SDL_SetWindowSize(win, x, y);
+            const int display = SDL_GetWindowDisplayIndex(win);
+            if (display >= 0)
+                SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+                                      SDL_WINDOWPOS_CENTERED_DISPLAY(display));
+        }
+    }
 #endif
+    displayInit = *init;
+    mode = m;
     SDL_GL_GetDrawableSize( win, &winWidth, &winHeight );
     winBitDepth = bpp;
 

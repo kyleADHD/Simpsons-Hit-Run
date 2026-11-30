@@ -65,7 +65,7 @@ struct IRadControllerInputPointDirectInput
     public IRadControllerInputPoint
 {
     virtual unsigned int iGetDirectInput8Type( void ) = 0;
-	virtual void		 iInitialize( unsigned int offset, unsigned int value ) = 0;
+	virtual void		 iInitialize( unsigned int offset, unsigned int value, bool hasInitialState ) = 0;
     virtual bool         iHandleEvent( unsigned int offset, unsigned int value, unsigned int virtualTime ) = 0;
     virtual void         iVirtualTimeChanged( unsigned int virtualTime ) = 0;
     virtual void         iVirtualTimeReMapped( unsigned int virtualTime ) = 0;
@@ -923,11 +923,23 @@ class radControllerInputPointDirectInput
     // radControllerInputPointDirectInput::iInitialization
     //========================================================================
 
-	virtual void iInitialize( unsigned int offset, unsigned int value )
+	virtual void iInitialize( unsigned int offset, unsigned int value, bool hasInitialState )
 	{
 		// Accept the new offset and value 
 		
 		m_Offset = offset;
+		if( !hasInitialState )
+		{
+			const auto inputType = DIDFT_GETTYPE( m_DirectInputDeviceObjectInstance.dwType );
+			if( inputType == DIDFT_ABSAXIS )
+			{
+				value = 32768;
+			}
+			else if( inputType == DIDFT_POV )
+			{
+				value = static_cast<unsigned int>( -1 );
+			}
+		}
 		m_Value = CalculateNewValue( 0.0f, value );
 	}
 
@@ -2015,10 +2027,8 @@ class radControllerDirectInput
 						// have been set.  We can acquire the device...
 						//
 
-                        do
-                        {
-    						hr = m_xIDirectInputDevice8->Acquire( );
-                        }while (DIERR_OTHERAPPHASPRIO == hr);
+                        // Polling acquires the device once the game has input focus.
+                        hr = m_xIDirectInputDevice8->Acquire( );
 
                         rWarningMsg( SUCCEEDED( hr ), "radControllerDirectInput: Could not acquire device" );
 
@@ -2031,29 +2041,20 @@ class radControllerDirectInput
 						unsigned int * pCurrentValues = ( unsigned int * ) radMemoryAlloc( 
 							RADMEMORY_ALLOC_TEMP, m_xIOl_InputPoints->GetSize( ) * sizeof( unsigned int ) );
 
-						// Current values are grabbed here
+                        if( SUCCEEDED( hr ) )
+                        {
+                            hr = m_xIDirectInputDevice8->GetDeviceState(
+                                m_xIOl_InputPoints->GetSize() * sizeof( unsigned int ), pCurrentValues );
+                        }
+                        const bool hasInitialState = SUCCEEDED( hr );
+                        rWarningMsg( hasInitialState, "radControllerDirectInput: Could not access controller to read initial values" );
 
-						hr = m_xIDirectInputDevice8->GetDeviceState( 
-							m_xIOl_InputPoints->GetSize( ) * 4, pCurrentValues );
-						
-						rWarningMsg( SUCCEEDED( hr ), "radControllerDirectInput: Could not access controller to read initial values" );
-
-						if( SUCCEEDED( hr ) )
-						{
-							//
-							// Initialize each input point with a value and an offset
-							//
-
-							unsigned int count = 0;
-
-							while ( pIDicip2 = reinterpret_cast< IRadControllerInputPointDirectInput * >(  m_xIOl_InputPoints->GetNext( ) ) )
-							{
-								rAssert( pIDicip2 != NULL );
-
-								pIDicip2->iInitialize( count * sizeof( unsigned int ), pCurrentValues[ count ] );
-
-								count++;
- 							}
+                        unsigned int inputIndex = 0;
+                        while( (pIDicip2 = reinterpret_cast< IRadControllerInputPointDirectInput * >( m_xIOl_InputPoints->GetNext() )) != NULL )
+                        {
+                            const unsigned int value = hasInitialState ? pCurrentValues[ inputIndex ] : 0;
+                            pIDicip2->iInitialize( inputIndex * sizeof( unsigned int ), value, hasInitialState );
+                            ++inputIndex;
                         }
 
                         //

@@ -8,13 +8,13 @@
 #include <pddi/gl/glcon.hpp>
 
 #include <math.h>
+#include <algorithm>
+#include <vector>
 #include <pddi/base/debug.hpp>
 #include <radmemory.hpp>
 
 #include <microprofile.h>
 
-// bruh
-#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT   0x83F0 // TODO(3UR): we need these still cant use the new stuff such as GL_COMPRESSED_RGBA_BPTC_UNORM in SetGLState because idk and I know nothing about graphics but having the new ones in PickPixelFormat makes tge lighting sooo much better so... if a graphics pro wants to actually clean this feel free to
 #define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT  0x83F1
 #define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT  0x83F2
 #define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT  0x83F3
@@ -28,15 +28,16 @@ static inline GLenum PickPixelFormat(pddiPixelFormat format)
     case PDDI_PIXEL_RGB565: return GL_RGB5;
     case PDDI_PIXEL_ARGB1555: return GL_RGB5_A1;
     case PDDI_PIXEL_ARGB4444: return GL_RGBA4;
-    case PDDI_PIXEL_RGB888: return GL_SRGB8;
-    case PDDI_PIXEL_ARGB8888: return GL_SRGB8_ALPHA8;
+    // Match the fixed-function color response used by the S3TC uploads.
+    case PDDI_PIXEL_RGB888: return GL_RGB8;
+    case PDDI_PIXEL_ARGB8888: return GL_RGBA8;
     case PDDI_PIXEL_PAL8: return GL_RGB8;
     case PDDI_PIXEL_PAL4: return GL_RGB8;
     case PDDI_PIXEL_LUM8: return GL_R8;
     case PDDI_PIXEL_DUDV88: return GL_RG8;
-    case PDDI_PIXEL_DXT1: return GL_COMPRESSED_RGBA_BPTC_UNORM;
-    case PDDI_PIXEL_DXT3: return GL_COMPRESSED_RGBA_BPTC_UNORM;
-    case PDDI_PIXEL_DXT5: return GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM;
+    case PDDI_PIXEL_DXT1: return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+    case PDDI_PIXEL_DXT3: return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+    case PDDI_PIXEL_DXT5: return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
     }
     PDDIASSERT(false);
     return GL_INVALID_ENUM;
@@ -89,43 +90,104 @@ static inline pddiPixelFormat PickPixelFormat(pddiTextureType type, int bitDepth
     return PDDI_PIXEL_UNKNOWN;
 };
 
+namespace
+{
+// Catmull-Rom weights for the two quarter-texel sample positions in a 2x resize.
+constexpr int cubicWeights[2][4] = { { -3, 29, 111, -9 }, { -9, 111, 29, -3 } };
+
+void UpscaleTexture2x(const unsigned char* source, int width, int height, unsigned char* output)
+{
+    for (int y = 0; y < height * 2; ++y)
+    {
+        const int sourceY = (y - 1) / 2 - (y == 0 ? 1 : 0);
+        const auto& weightsY = cubicWeights[y & 1];
+        const unsigned char* rows[4];
+        for (int tap = 0; tap < 4; ++tap)
+            rows[tap] = source + 4 * width * std::clamp(sourceY + tap - 1, 0, height - 1);
+
+        for (int x = 0; x < width * 2; ++x)
+        {
+            const int sourceX = (x - 1) / 2 - (x == 0 ? 1 : 0);
+            const auto& weightsX = cubicWeights[x & 1];
+            int columns[4];
+            for (int tap = 0; tap < 4; ++tap)
+                columns[tap] = 4 * std::clamp(sourceX + tap - 1, 0, width - 1);
+
+            for (int channel = 0; channel < 4; ++channel)
+            {
+                int value = 0;
+                for (int row = 0; row < 4; ++row)
+                {
+                    int horizontal = 0;
+                    for (int tap = 0; tap < 4; ++tap)
+                        horizontal += weightsX[tap] * rows[row][columns[tap] + channel];
+                    value += weightsY[row] * horizontal;
+                }
+
+                // Bound overshoot at sharp edges.
+                const auto limits = std::minmax({ rows[1][columns[1] + channel], rows[1][columns[2] + channel],
+                                                  rows[2][columns[1] + channel], rows[2][columns[2] + channel] });
+                *output++ = static_cast<unsigned char>(std::clamp((value + 8192) / 16384,
+                    static_cast<int>(limits.first), static_cast<int>(limits.second)));
+            }
+        }
+    }
+}
+}
+
+void pglTexture::EnableUpscale2x()
+{
+    if (!gltexture && lock.depth == 32 && (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
+        xSize >= 8 && ySize >= 8 && xSize <= 128 && ySize <= 128 &&
+        xSize * 2 <= context->GetMaxTextureDimension() && ySize * 2 <= context->GetMaxTextureDimension())
+    {
+        upscale2x = true;
+    }
+}
+
 void pglTexture::SetGLState(void)
 {
-    if(context->contextID != contextID)
-    {
-        contextID = context->contextID;
-        gltexture = 0;
-    }
-
     MICROPROFILE_SCOPEI("PDDI", "pglTexture::SetGLState", MP_RED);
 
     glEnable(GL_TEXTURE_2D);
+    // Changing display mode keeps the SDL OpenGL context and its textures alive.
+    const bool needsStorage = gltexture == 0;
+    if (needsStorage)
+        glGenTextures(1, &gltexture);
+    glBindTexture(GL_TEXTURE_2D, gltexture);
+
     if(!valid)
     {
-        glDeleteTextures(1, &gltexture);
-        glGenTextures(1,&gltexture);
-        glBindTexture(GL_TEXTURE_2D, gltexture);
-
         if (type == PDDI_TEXTYPE_DXT1 || type == PDDI_TEXTYPE_DXT3 || type == PDDI_TEXTYPE_DXT5)
         {
             unsigned int blocksize = lock.format == PDDI_PIXEL_DXT1 ? 8 : 16;
-            GLenum internalFormat = lock.format == PDDI_PIXEL_DXT5 ? GL_COMPRESSED_RGBA_S3TC_DXT5_EXT :
-                lock.format == PDDI_PIXEL_DXT3 ? GL_COMPRESSED_RGBA_S3TC_DXT3_EXT : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
+            const GLenum internalFormat = PickPixelFormat(lock.format);
             glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat, xSize,
                 ySize, 0, (int)(ceil(xSize/4.0)*ceil(ySize/4.0)*blocksize), (GLvoid*)bits[0]);
         }
         else
         {
-            glTexImage2D(GL_TEXTURE_2D, 0, PickPixelFormat(lock.format), xSize,
-                ySize, 0, lock.native ? GL_BGRA_EXT : GL_RGBA, GL_UNSIGNED_BYTE,
-                (GLvoid *)bits[0]);
+            const GLenum format = lock.native ? GL_BGRA_EXT : GL_RGBA;
+            const int scale = upscale2x ? 2 : 1;
+            const int uploadWidth = xSize * scale;
+            const int uploadHeight = ySize * scale;
+            const void* pixels = bits[0];
+            std::vector<unsigned char> upscaledPixels;
+            if (upscale2x)
+            {
+                upscaledPixels.resize(uploadWidth * uploadHeight * 4);
+                UpscaleTexture2x(reinterpret_cast<const unsigned char*>(bits[0]),
+                                xSize, ySize, upscaledPixels.data());
+                pixels = upscaledPixels.data();
+            }
+            if (needsStorage)
+                glTexImage2D(GL_TEXTURE_2D, 0, PickPixelFormat(lock.format), uploadWidth, uploadHeight,
+                             0, format, GL_UNSIGNED_BYTE, pixels);
+            else
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, uploadWidth, uploadHeight, format, GL_UNSIGNED_BYTE, pixels);
         }
 
         valid = true;
-    }
-    else
-    {
-        glBindTexture(GL_TEXTURE_2D, gltexture);
     }
 }
 
@@ -230,7 +292,6 @@ bool pglTexture::Create(int x, int y, int bpp, int alphaDepth, int nMip, pddiTex
 pglTexture::pglTexture(pglContext* c)
 {
     context = c;
-    contextID = c->contextID;
     bits = NULL;
     gltexture = 0;
     priority = 15;

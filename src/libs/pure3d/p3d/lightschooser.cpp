@@ -1062,7 +1062,7 @@ void tLightsChooserCache::SetLightGroup(tLightGroup *lightGroup) const
                 sptLight->SetAttenuation( a, b, c );
                 float phi, theta, falloff;
                 mCache[i].GetCone( &phi, &theta, &falloff );
-                mCache[i].SetCone( phi, theta, falloff );
+                sptLight->SetCone( phi, theta, falloff );
 
                 break;
             }

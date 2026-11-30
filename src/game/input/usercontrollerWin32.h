@@ -230,7 +230,7 @@ protected:
 
     // These process input point values as received by the input point callback.
     int DeriveDirectionValues( eControllerType type, int dxKey, float value, float* dir_values );
-    void SetButtonValue( unsigned int virtualButton, float value, bool sticky );
+    void SetButtonValue( unsigned int virtualButton, float value, bool sticky, float deadZone );
 
     // Needed to get mouse axes to function properly
     void ResetMouseAxes();
@@ -268,7 +268,7 @@ private:
     int mNumButtons;
     Button mButtonArray[ Input::MaxPhysicalButtons ];
     radKey mButtonNames[ Input::MaxPhysicalButtons ];
-    float  mButtonDeadZones[ Input::MaxPhysicalButtons ];
+    float m_gamepadDeadZone = 0.10f;
     bool   mButtonSticky[ Input::MaxPhysicalButtons ];
 
     bool mKeyboardBack;

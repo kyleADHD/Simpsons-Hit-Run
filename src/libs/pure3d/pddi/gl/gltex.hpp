@@ -42,10 +42,10 @@ public:
 
     // gl specific stuff
     void SetGLState(void);
+    void EnableUpscale2x();
 
 protected:
     pglContext* context;
-    unsigned contextID;
 
     int log2X, log2Y;
     int xSize, ySize;
@@ -53,6 +53,7 @@ protected:
     int nMipMap;
 
     bool valid;
+    bool upscale2x = false;
     unsigned int gltexture;
     int priority;
 

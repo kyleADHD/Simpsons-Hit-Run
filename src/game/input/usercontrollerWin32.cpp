@@ -180,7 +180,6 @@ m_bTutorialDisabled(true)
         // Define the button names for the virtual keys
         mButtonNames[ i ] = radMakeKey( VirtualInputs::GetName( i ) );
 
-        mButtonDeadZones[ i ] = 0.10f;
         mButtonSticky[ i ] = false;
     }
 	
@@ -272,10 +271,9 @@ void UserController::SetGameState( unsigned state)
     }
 }
 
-void UserController::SetButtonValue( unsigned int buttonId, float value, bool sticky )
+void UserController::SetButtonValue( unsigned int buttonId, float value, bool sticky, float fDeadZone )
 {
     float fLastValue = mButtonArray[ buttonId ].GetValue( );
-    float fDeadZone = mButtonDeadZones[ buttonId ];
 
     if( mButtonSticky[ buttonId ] && !sticky )
     {
@@ -345,6 +343,8 @@ void UserController::OnControllerInputPointChange( unsigned int code, float valu
     // Derive the directional values
     float dvalues[ NUM_DIRTYPES ];
     int ndirections = DeriveDirectionValues( cont, dxKey, value, dvalues );
+    const float deadZone = cont == GAMEPAD && m_pController[cont]->IsInputAxis( dxKey )
+        ? m_gamepadDeadZone : 0.10f;
 
     // Check if we're remapping a key.
     if( mMapData.MapNext )
@@ -361,7 +361,7 @@ void UserController::OnControllerInputPointChange( unsigned int code, float valu
             int vButton = m_pController[ cont ]->GetMap( dxKey, (eDirectionType) dir, (eMapType) map );
             if( vButton != Input::INVALID_CONTROLLERID )
             {
-                SetButtonValue( vButton, dvalues[ dir ], cont == KEYBOARD );
+                SetButtonValue( vButton, dvalues[ dir ], cont == KEYBOARD, deadZone );
             }
             if( vButton == InputManager::feBack && cont != KEYBOARD )
             {
@@ -957,7 +957,7 @@ const char* UserController::GetConfigName() const
 
 int UserController::GetNumProperties() const
 {
-    return Input::MaxVirtualMappings * Input::MaxPhysicalButtons + 8;
+    return Input::MaxVirtualMappings * Input::MaxPhysicalButtons + 10;
 }
 
 void UserController::LoadDefaults()
@@ -1042,6 +1042,7 @@ void UserController::LoadDefaults()
     m_fMouseSensitivityY = 0.5f;
     m_fWheelSensitivityX = 0.5f;
     m_fWheelSensitivityY = 0.5f;
+    m_gamepadDeadZone = 0.10f;
 
     //Enable the tutorials if controls are reverted.
     TutorialManager* pTutorialManager = GetTutorialManager();
@@ -1168,6 +1169,13 @@ void UserController::LoadConfig( ConfigString& config )
                 m_fWheelSensitivityY = val;
             }
         }
+        else if( _stricmp( property, "gamepaddeadzone" ) == 0 )
+        {
+            char* end = nullptr;
+            const float parsed = strtof( value, &end );
+            if( end != value && *end == '\0' && parsed >= 0.0f && parsed <= 0.5f )
+                m_gamepadDeadZone = parsed;
+        }
     }
 }
 
@@ -1213,6 +1221,8 @@ void UserController::SaveConfig( ConfigString& config )
     sprintf( value, "%f", m_fWheelSensitivityY );
     config.WriteProperty( "wheelsensitivityy", value );
 
+    sprintf( value, "%.3f", m_gamepadDeadZone );
+    config.WriteProperty( "gamepaddeadzone", value );
 }
 
 void UserController::RemapButton( int map, int VirtualButton, ButtonMappedCallback* callback )

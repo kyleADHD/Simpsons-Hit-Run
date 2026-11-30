@@ -57,6 +57,13 @@ public:
         Res_7680x4320
     };
 
+    enum DisplayMode
+    {
+        DisplayWindowed,
+        DisplayFullscreen,
+        DisplayBorderless
+    };
+
 public:
 
     // Static Methods for accessing this singleton.
@@ -100,11 +107,11 @@ public:
 
     // Set the resolution of the display, or increase the size of the window.
     // Returns true if the change was successful, false if resolution is not supported.
-    bool SetResolution( Resolution res, int bpp, bool fullscreen );
+    bool SetResolution( Resolution res, int bpp, DisplayMode mode );
 
     Resolution GetResolution() const;
     int GetBPP() const;
-    bool IsFullscreen() const;
+    DisplayMode GetDisplayMode() const;
 
     // Implementation of the GameConfigHandler interface
     virtual const char* GetConfigName() const;
@@ -131,14 +138,12 @@ private:
     virtual void ShutdownPure3D();
 
     // Initializes the d3d context
-    void InitializeContext();
+    bool InitializeContext();
 
     // Resolution related methods
     static void TranslateResolution( Resolution res, int&x, int&y );
-    bool IsResolutionSupported( Resolution res, int bpp ) const;
 
     // Windows methods.
-    void ResizeWindow();
     static void ShowTheCursor( bool show );
     static int SDLCALL WndProc( void* userdata, SDL_Event* msg );
 
@@ -160,7 +165,7 @@ private:
     // window properties.
     Resolution mResolution;
     int mbpp;
-    bool mFullscreen;
+    DisplayMode mDisplayMode;
     char mRenderer[ConfigString::MaxLength];
 };
 

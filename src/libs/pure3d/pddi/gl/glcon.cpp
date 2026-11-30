@@ -77,7 +77,6 @@ pglContext::pglContext(pglDevice* dev, pglDisplay* disp) : pddiBaseContext((pddi
 
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
     DefaultState();
-    contextID = 0;
 
     extContext = new pglExtContext(display);
     extGamma = new pglExtGamma(display);
@@ -103,12 +102,15 @@ void pglContext::BeginFrame()
 {
     pddiBaseContext::BeginFrame();
 
-    SDL_GL_SetSwapInterval(display->GetForceVSync() ? 1 : 0);
+    const int requestedInterval = display->GetForceVSync() ? 1 : 0;
+    if (requestedInterval != swapInterval || display->HasReset())
+    {
+        SDL_GL_SetSwapInterval(requestedInterval);
+        swapInterval = requestedInterval;
+    }
 
     if(display->HasReset())
     {
-        contextID++;
-
         glEnableClientState(GL_VERTEX_ARRAY);
         glEnable(GL_CULL_FACE);
         glCullFace(GL_FRONT);
@@ -702,45 +704,47 @@ int pglContext::GetMaxLights(void)
 
 void pglContext::SetupHardwareLight(int handle)
 {
-    GLenum h = GLenum(GL_LIGHT0 + handle);
-    
-    if(state.lightingState->light[handle].enabled)
-        glEnable(h);
-    else
+    const GLenum h = GLenum(GL_LIGHT0 + handle);
+    const auto& light = state.lightingState->light[handle];
+    if (!light.enabled)
+    {
         glDisable(h);
+        return;
+    }
+    glEnable(h);
 
-    glLightfv(h, GL_CONSTANT_ATTENUATION, &state.lightingState->light[handle].attenA);
-    glLightfv(h, GL_LINEAR_ATTENUATION, &state.lightingState->light[handle].attenB);
-    glLightfv(h, GL_QUADRATIC_ATTENUATION, &state.lightingState->light[handle].attenC);
-    
-
+    glLightf(h, GL_CONSTANT_ATTENUATION, light.attenA);
+    glLightf(h, GL_LINEAR_ATTENUATION, light.attenB);
+    glLightf(h, GL_QUADRATIC_ATTENUATION, light.attenC);
     float c[4];
-    FillGLColour(state.lightingState->light[handle].colour, c);
+    FillGLColour(light.colour, c);
     glLightfv(h, GL_DIFFUSE, c);
     glLightfv(h, GL_SPECULAR, c);
-    
-    float dir[4];
-    switch(state.lightingState->light[handle].type)
+
+    if (light.type == PDDI_LIGHT_DIRECTIONAL)
     {
-        case PDDI_LIGHT_DIRECTIONAL :
-            dir[0] = -state.lightingState->light[handle].worldDirection.x;
-            dir[1] = -state.lightingState->light[handle].worldDirection.y;
-            dir[2] = -state.lightingState->light[handle].worldDirection.z;
-            dir[3] = 0.0f;
-            break;
-
-        case PDDI_LIGHT_POINT :
-            dir[0] = state.lightingState->light[handle].worldPosition.x;
-            dir[1] = state.lightingState->light[handle].worldPosition.y;
-            dir[2] = state.lightingState->light[handle].worldPosition.z;
-            dir[3] = 1.0f;
-            break;
-
-        case PDDI_LIGHT_SPOT :
-            PDDIASSERT(0);
-            break;
+        const float direction[] = { -light.worldDirection.x, -light.worldDirection.y,
+                                    -light.worldDirection.z, 0.0f };
+        glLightfv(h, GL_POSITION, direction);
     }
-    glLightfv(h, GL_POSITION, dir);
+    else
+    {
+        const float position[] = { light.worldPosition.x, light.worldPosition.y,
+                                   light.worldPosition.z, 1.0f };
+        glLightfv(h, GL_POSITION, position);
+    }
+    if (light.type == PDDI_LIGHT_SPOT)
+    {
+        const float direction[] = { light.worldDirection.x, light.worldDirection.y, light.worldDirection.z };
+        glLightfv(h, GL_SPOT_DIRECTION, direction);
+        glLightf(h, GL_SPOT_CUTOFF, rmt::Clamp(rmt::RadianToDeg(light.phi * 0.5f), 0.0f, 90.0f));
+        glLightf(h, GL_SPOT_EXPONENT, rmt::Clamp(light.falloff, 0.0f, 128.0f));
+    }
+    else
+    {
+        glLightf(h, GL_SPOT_CUTOFF, 180.0f);
+        glLightf(h, GL_SPOT_EXPONENT, 0.0f);
+    }
 }
 
 void pglContext::SetAmbientLight(pddiColour col)

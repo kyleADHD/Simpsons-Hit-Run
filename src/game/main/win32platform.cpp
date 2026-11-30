@@ -494,14 +494,10 @@ void Win32Platform::InitializePlatform()
     DisplaySplashScreen( Error ); // blank screen
 
     //
-    // Show in fullscreen if fullscreen flag is set.
-    //
-    SDL_SetWindowFullscreen( mWnd, mFullscreen ? SDL_WINDOW_FULLSCREEN : 0 );
-
-    //
     // Opening the drive is SLOW...
     //
-    InitializeFoundationDrive();    
+    InitializeFoundationDrive();
+    GetGameConfigManager()->RegisterConfig( this );
 
     //
     // Initialize the controller.
@@ -854,26 +850,28 @@ bool Win32Platform::OnDriveError( radFileError error, const char* pDriveName, vo
 // Notes:
 //=============================================================================
 
-bool Win32Platform::SetResolution( Resolution res, int bpp, bool fullscreen )
+bool Win32Platform::SetResolution( Resolution res, int bpp, DisplayMode mode )
 {
-    // Check if resolution is supported.
-    if( !mpContext || !IsResolutionSupported( res, bpp ) )
+    if( !mpContext || res < Res_640x480 || res > Res_7680x4320 || (bpp != 16 && bpp != 32) )
     {
         return false;
     }
 
-    // Set up the new properties
+    const Resolution previousResolution = mResolution;
+    const int previousBpp = mbpp;
+    const DisplayMode previousMode = mDisplayMode;
     mResolution = res;
     mbpp = bpp;
-    mFullscreen = fullscreen;
-
-    // Reinitialize the d3d context.
+    mDisplayMode = mode;
+    if( InitializeContext() )
+    {
+        return true;
+    }
+    mResolution = previousResolution;
+    mbpp = previousBpp;
+    mDisplayMode = previousMode;
     InitializeContext();
-
-    // Resize the window for the new resolution
-    ResizeWindow();
-
-    return true;
+    return false;
 }
 
 //=============================================================================
@@ -911,7 +909,7 @@ int Win32Platform::GetBPP() const
 }
 
 //=============================================================================
-// Win32Platform::IsFullscreen
+// Win32Platform::GetDisplayMode
 //=============================================================================
 // Description: Returns true if currently in full screen mode
 //
@@ -922,9 +920,9 @@ int Win32Platform::GetBPP() const
 // Notes:
 //=============================================================================
 
-bool Win32Platform::IsFullscreen() const
+Win32Platform::DisplayMode Win32Platform::GetDisplayMode() const
 {
-    return mFullscreen;
+    return mDisplayMode;
 }
 
 //=============================================================================
@@ -958,7 +956,7 @@ const char* Win32Platform::GetConfigName() const
 
 int Win32Platform::GetNumProperties() const
 {
-    return 4;
+    return 5;
 }
 
 //=============================================================================
@@ -975,11 +973,7 @@ int Win32Platform::GetNumProperties() const
 
 void Win32Platform::LoadDefaults()
 {
-#ifdef RAD_DEBUG
-    SetResolution( StartingResolution, StartingBPP, !CommandLineOptions::Get( CLO_WINDOW_MODE ) );
-#else
-    SetResolution( StartingResolution, StartingBPP, true );
-#endif
+    SetResolution( StartingResolution, StartingBPP, DisplayWindowed );
     
 
     GetRenderFlow()->SetGamma( 1.0f );
@@ -999,6 +993,9 @@ void Win32Platform::LoadDefaults()
 
 void Win32Platform::LoadConfig( ConfigString& config )
 {
+    Resolution resolution = mResolution;
+    DisplayMode mode = mDisplayMode;
+    int bpp = mbpp;
     char property[ ConfigString::MaxLength ];
     char value[ ConfigString::MaxLength ];
 
@@ -1008,69 +1005,73 @@ void Win32Platform::LoadConfig( ConfigString& config )
         {
             if( _stricmp( value, "window" ) == 0 )
             {
-                mFullscreen = false;
+                mode = DisplayWindowed;
             }
             else if( _stricmp( value, "fullscreen" ) == 0 )
             {
-                mFullscreen = true;
+                mode = DisplayFullscreen;
+            }
+            else if( _stricmp( value, "borderless" ) == 0 )
+            {
+                mode = DisplayBorderless;
             }
         }
         else if( _stricmp( property, "resolution" ) == 0 )
         {
             if( strcmp( value, "640x480" ) == 0 )
             {
-                mResolution = Res_640x480;
+                resolution = Res_640x480;
             }
             else if( strcmp( value, "800x600" ) == 0 )
             {
-                mResolution = Res_800x600;
+                resolution = Res_800x600;
             }
             else if( strcmp( value, "1024x768" ) == 0 )
             {
-                mResolution = Res_1024x768;
+                resolution = Res_1024x768;
             }
             else if( strcmp( value, "1152x864" ) == 0 )
             {
-                mResolution = Res_1152x864;
+                resolution = Res_1152x864;
             }
             else if( strcmp( value, "1280x1024" ) == 0 )
             {
-                mResolution = Res_1280x1024;
+                resolution = Res_1280x1024;
             }
             else if( strcmp( value, "1600x1200" ) == 0 )
             {
-                mResolution = Res_1600x1200;
+                resolution = Res_1600x1200;
             }
             else if( strcmp( value, "1920x1080" ) == 0 )
             {
-                mResolution = Res_1920x1080;
+                resolution = Res_1920x1080;
             }
             else if( strcmp( value, "2560x1440" ) == 0 )
             {
-                mResolution = Res_2560x1440;
+                resolution = Res_2560x1440;
             }
             else if( strcmp( value, "3840x2160" ) == 0 )
             {
-                mResolution = Res_3840x2160;
+                resolution = Res_3840x2160;
             }
             else if( strcmp( value, "5120x2880" ) == 0 )
             {
-                mResolution = Res_5120x2880;
+                resolution = Res_5120x2880;
             }
             else if( strcmp( value, "7680x4320" ) == 0 )
             {
-                mResolution = Res_7680x4320;
+                resolution = Res_7680x4320;
             }
         }
         else if( _stricmp( property, "bpp" ) == 0 )
         {
             if( strcmp( value, "16" ) == 0 )
             {
-                mbpp = 16;
+                bpp = 16;
             }
             else if( strcmp( value, "32" ) == 0 )
             {
-                mbpp = 32;
+                bpp = 32;
             }
         }
         else if( _stricmp( property, "gamma" ) == 0 )
@@ -1087,8 +1088,10 @@ void Win32Platform::LoadConfig( ConfigString& config )
         }
     }
 
-    // apply the new settings.
-    SetResolution( mResolution, mbpp, mFullscreen );
+    if( CommandLineOptions::Get( CLO_WINDOW_MODE ) )
+        mode = DisplayWindowed;
+
+    SetResolution( resolution, bpp, mode );
 }
 
 //=============================================================================
@@ -1105,7 +1108,12 @@ void Win32Platform::LoadConfig( ConfigString& config )
 
 void Win32Platform::SaveConfig( ConfigString& config )
 {
-    config.WriteProperty( "display", mFullscreen ? "fullscreen" : "window" );
+    const char* display = "window";
+    if( mDisplayMode == DisplayFullscreen )
+        display = "fullscreen";
+    else if( mDisplayMode == DisplayBorderless )
+        display = "borderless";
+    config.WriteProperty( "display", display );
 
     const char* res = "800x600";
     switch( mResolution )
@@ -1206,7 +1214,7 @@ Win32Platform::Win32Platform() :
     mbpp( StartingBPP ),
     mRenderer("gl")
 {
-    mFullscreen = false;
+    mDisplayMode = DisplayWindowed;
 }
 
 
@@ -1565,7 +1573,7 @@ void Win32Platform::ShutdownPure3D()
 //
 //==============================================================================
 
-void Win32Platform::InitializeContext()
+bool Win32Platform::InitializeContext()
 {
     tContextInitData init;
 
@@ -1577,7 +1585,11 @@ void Win32Platform::InitializeContext()
     //
     // Set the fullscreen/window mode.
     //
-    init.displayMode = mFullscreen ? PDDI_DISPLAY_FULLSCREEN : PDDI_DISPLAY_WINDOW;
+    init.displayMode = PDDI_DISPLAY_WINDOW;
+    if( mDisplayMode == DisplayFullscreen )
+        init.displayMode = PDDI_DISPLAY_FULLSCREEN;
+    else if( mDisplayMode == DisplayBorderless )
+        init.displayMode = PDDI_DISPLAY_BORDERLESS;
 
     //
     // All applications should supply PDDI_BUFFER_COLOUR.  PDDI_BUFFER_DEPTH
@@ -1618,11 +1630,12 @@ void Win32Platform::InitializeContext()
         //
         mpPlatform->SetActiveContext( mpContext );
         p3d::pddi->EnableZBuffer( true );
+        return true;
     }
     else
     {
         // Update the display settings.
-        mpContext->GetDisplay()->InitDisplay( &init );
+        return mpContext->GetDisplay()->InitDisplay( &init );
     }
 }
 
@@ -1716,71 +1729,6 @@ void Win32Platform::TranslateResolution( Resolution res, int&x, int&y )
             rAssert( false );
         }
     }
-}
-
-//==============================================================================
-// Win32Platform::IsResolutionSupported
-//==============================================================================
-// Description: Determines if a resolution is supported on this pc
-//
-// Parameters:	resolution - the res enum
-//
-// Return:      true if supported.
-//
-//==============================================================================
-
-bool Win32Platform::IsResolutionSupported( Resolution res, int bpp ) const
-{
-    int x,y;
-
-    TranslateResolution( res, x, y );
-
-    // Get the display info for the device
-    pddiDisplayInfo* displays = NULL;
-    int num_adapters = mpContext->GetDevice()->GetDisplayInfo( &displays );
-    rAssert( num_adapters > 0 );
-
-    // Go through the supported modes and see if we can do it.
-    // Ignore the refresh rate - directx uses default.
-    for( int i = 0; i < displays[0].nDisplayModes; i++ )
-    {
-        if( displays[0].modeInfo[i].width == x &&
-            displays[0].modeInfo[i].height == y &&
-            displays[0].modeInfo[i].bpp == bpp )
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-//=============================================================================
-// Win32Platform::ResizeWindow
-//=============================================================================
-// Description: Resizes the app's window based on the current resolution.
-//
-// Parameters:  n/a
-//
-// Returns:     n/a
-//
-// Notes:
-//=============================================================================
-
-void Win32Platform::ResizeWindow()
-{
-    // If fullscreen, no need to change the window size.
-    if( mFullscreen )
-    {
-        return;
-    }
-
-    int w,h;
-    TranslateResolution( mResolution, w, h );
-
-    SDL_SetWindowSize( mWnd, w, h );
-    SDL_SetWindowPosition( mWnd, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED );
-    SDL_ShowWindow( mWnd );
 }
 
 //=============================================================================

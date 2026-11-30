@@ -45,6 +45,17 @@ All previous commit history has been archived in [this branch](https://github.co
 3. Navigate to the extracted folder and locate `SRR2.exe`.
 4. You can now run the game.
 
+For the Windows build, choose Borderless under the display settings to use your monitor's desktop resolution. The 15-second preview restores the previous mode if you leave it unconfirmed.
+
+The optional 2× texture filter applies to eligible world textures across the seven levels and bonus tracks. Run these PowerShell commands from the directory containing the Windows executable and game data.
+
+~~~powershell
+$env:SRR2_TEXTURE_UPSCALE = '2'
+.\SRR2.exe
+~~~
+
+Start the executable from a fresh shell for native textures. Windows save slots are stored as Save1 through Save4 in the game's working directory.
+
 ### Xbox Series S|X
 > [!WARNING]  
 > Xbox One is currently not supported and will crash Xbox Series S|X is fine.

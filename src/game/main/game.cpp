@@ -30,6 +30,10 @@
 #if defined(RAD_WIN32) || defined(RAD_UWP)
 #include <SDL2/SDL.h>  // for SDL_PollEvent...
 #endif
+#ifdef RAD_WIN32
+#include <cstdio>
+#include <memory>
+#endif
 
 //========================================
 // Project Includes
@@ -470,9 +474,36 @@ void Game::Run()
 
 #endif
 
+#ifdef RAD_WIN32
+    const char* reportPath = SDL_getenv( "SRR2_FRAME_REPORT" );
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> report(
+        reportPath && *reportPath ? std::fopen( reportPath, "w" ) : nullptr, &std::fclose );
+    struct FrameSample
+    {
+        int context;
+        double milliseconds;
+    };
+    FrameSample samples[120];
+    int sampleCount = 0;
+    const double ticksToMs = report ? 1000.0 / SDL_GetPerformanceFrequency() : 0.0;
+    if( report )
+        std::fputs( "context,frame_ms\n", report.get() );
+
+    const auto flushSamples = [&]()
+    {
+        for( int i = 0; i < sampleCount; ++i )
+            std::fprintf( report.get(), "%d,%.4f\n", samples[i].context, samples[i].milliseconds );
+        std::fflush( report.get() );
+        sampleCount = 0;
+    };
+#endif
+
     unsigned time = radTimeGetMilliseconds();
     while( !mExitNow )
     {
+#ifdef RAD_WIN32
+        const Uint64 frameStart = report ? SDL_GetPerformanceCounter() : 0;
+#endif
         DEMOPROFILE( g_DemoProfiler.Start(PROFILE_CHANNEL_ALL); )
 
         BEGIN_PROFILER_FRAME();
@@ -500,6 +531,10 @@ void Game::Run()
                      GetGameFlow()->GetCurrentContext() != CONTEXT_PAUSE )
                 {
                     GetGame()->GetPlatform()->LaunchDashboard();
+#ifdef RAD_WIN32
+                    if( report )
+                        flushSamples();
+#endif
                     //return to the winmain and shutdown
                     return;
                 }
@@ -611,7 +646,21 @@ void Game::Run()
         END_PROFILE( "GameLoop" )
 
         END_PROFILER_FRAME();
+
+#ifdef RAD_WIN32
+        if( report )
+        {
+            samples[sampleCount++] = { mpGameFlow->GetCurrentContext(),
+                (SDL_GetPerformanceCounter() - frameStart) * ticksToMs };
+            if( sampleCount == static_cast<int>( sizeof(samples) / sizeof(samples[0]) ) )
+                flushSamples();
+        }
+#endif
     }
+#ifdef RAD_WIN32
+    if( report )
+        flushSamples();
+#endif
 }
 
 

@@ -589,6 +589,16 @@ GameDataManager::GetSaveGameInfo( IRadDrive* pDrive, unsigned int slot,
         saveGameExists = m_radFile->IsOpen();
         if( saveGameExists )
         {
+#if defined(RAD_WIN32) || defined(RAD_UWP)
+            if( m_radFile->GetSize() != m_gameDataSize )
+            {
+                if( file_corrupt_flag )
+                    *file_corrupt_flag = true;
+                m_radFile->Release();
+                m_radFile = NULL;
+                return file_corrupt_flag != NULL;
+            }
+#endif
             // read save game info from file (synchronously)
             //
             unsigned int numBytes = SaveGameInfo::GetSize();
@@ -605,6 +615,17 @@ GameDataManager::GetSaveGameInfo( IRadDrive* pDrive, unsigned int slot,
 
             m_radFile->ReadSync( m_gameDataBuffer, numBytes );
             saveGameInfo->LoadData( m_gameDataBuffer, numBytes );
+
+#if defined(RAD_WIN32) || defined(RAD_UWP)
+            if( !saveGameInfo->CheckData() )
+            {
+                saveGameInfo->ResetData();
+                if( file_corrupt_flag )
+                    *file_corrupt_flag = true;
+                else
+                    saveGameExists = false;
+            }
+#endif
 
             if( m_gameDataBuffer != NULL )
             {
@@ -752,6 +773,14 @@ GameDataManager::OnFileOperationsComplete( void* pUserData )
         {
             rAssert( m_radFile );
             rAssert( m_radFile->IsOpen() );
+
+#if defined(RAD_WIN32) || defined(RAD_UWP)
+            if( m_radFile->GetSize() != m_gameDataSize )
+            {
+                OnDriveError( DataCorrupt, "save file", NULL );
+                break;
+            }
+#endif
 
             m_radFile->ReadAsync( m_gameDataBuffer,
                                   m_gameDataSize );

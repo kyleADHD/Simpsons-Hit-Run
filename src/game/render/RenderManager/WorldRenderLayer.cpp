@@ -14,6 +14,7 @@
 #include <raddebugwatch.hpp>
 #include <radtime.hpp>
 #include <p3d/billboardobject.hpp>
+#include <cmath>
 
 //========================================
 // Project Includes
@@ -199,6 +200,25 @@ void WorldRenderLayer::Render()
     // Hack for the number of players
     for ( unsigned int view = 0; view < GetNumViews(); view++ )
     {
+#ifdef RAD_WIN32
+        float left, top, right, bottom;
+        mpView[view]->GetWindow( &left, &top, &right, &bottom );
+        const float width = (right - left) * p3d::display->GetWidth();
+        const float height = (bottom - top) * p3d::display->GetHeight();
+        tCamera* worldCamera = mpView[view]->GetCamera();
+        if( worldCamera && width > 0.0f && height > 0.0f )
+        {
+            float fov, authoredAspect;
+            worldCamera->GetFOV( &fov, &authoredAspect );
+            const float viewportAspect = width / height;
+            if( authoredAspect > 0.0f && std::fabs( viewportAspect - authoredAspect ) > 0.0001f )
+            {
+                // Widen the horizontal field of view while retaining the authored vertical framing.
+                const float adjustedFov = 2.0f * std::atan( std::tan( fov * 0.5f ) * viewportAspect / authoredAspect );
+                worldCamera->SetFOV( adjustedFov, viewportAspect );
+            }
+        }
+#endif
 #ifdef DEBUGWATCH
         mDebugInnerRenderTime = radTimeGetMicroseconds();
 #endif

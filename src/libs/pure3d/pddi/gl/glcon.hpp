@@ -83,8 +83,6 @@ public :
     // internal pddiglfunctions
     pglDisplay* GetDisplay(void) {return display;}
 
-    unsigned contextID;
-
 protected:
     void LoadHardwareMatrix(pddiMatrixType id);
     void SetupHardwareProjection(void);
@@ -96,6 +94,7 @@ protected:
 
     pglDevice* device;
     pglDisplay* display;
+    int swapInterval = -1;
 
     pglExtContext* extContext;
     pglExtGamma* extGamma;

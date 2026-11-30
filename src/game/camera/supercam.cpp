@@ -130,7 +130,7 @@ SuperCam::SuperCam() :
     mCameraVirtualTargetDelta.Set(0.0f,0.0f,0.0f);
     mNormalizedHeading.Set(0.0f, 0.0f, 1.0f);
 
-#ifndef WORLD_BUILDER
+#if !defined(WORLD_BUILDER) && !defined(RAD_WIN32)
     if(p3d::display->IsWidescreen())
     {
         mSCAspect = ( 16.0f / 9.0f );

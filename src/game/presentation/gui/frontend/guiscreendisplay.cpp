@@ -28,6 +28,7 @@
 #include <page.h>
 #include <group.h>
 #include <text.h>
+#include <FeText.h>
 
 //===========================================================================
 // Global Data, Local Data, Local Classes
@@ -46,6 +47,7 @@ const char* DISPLAY_MENU_ITEMS[] =
 };
 
 const float SLIDER_ICON_SCALE = 0.5f;
+constexpr Uint32 DISPLAY_PREVIEW_MS = 15000;
 
 //===========================================================================
 // Public Member Functions
@@ -94,6 +96,21 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenDisplay" );
 
         sprintf( itemName, "%s_Value", DISPLAY_MENU_ITEMS[ i ] );
         Scrooby::Text* pTextValue = group->GetText( itemName );
+        if( auto* text = dynamic_cast<FeText*>( pTextValue ) )
+        {
+            if( i == MENU_ITEM_DISPLAY_MODE && text->GetNumOfStrings() == 2 )
+                text->AddHardCodedString( "Borderless" );
+
+            if( i == MENU_ITEM_RESOLUTION )
+            {
+                const char* resolutions[] = {
+                    "640x480", "800x600", "1024x768", "1152x864", "1280x1024", "1600x1200",
+                    "1920x1080", "2560x1440", "3840x2160", "5120x2880", "7680x4320"
+                };
+                for( int value = text->GetNumOfStrings(); value <= Win32Platform::Res_7680x4320; ++value )
+                    text->AddHardCodedString( resolutions[value] );
+            }
+        }
 
         sprintf( itemName, "%s_ArrowL", DISPLAY_MENU_ITEMS[ i ] );
         Scrooby::Sprite* pLArrow = group->GetSprite( itemName );
@@ -139,7 +156,9 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenDisplay" );
     pgroup = pPage->GetGroup( "Menu" );
     rAssert( pgroup != NULL );
 
-    m_pMenu->AddMenuItem( pgroup->GetText( "ApplyChanges" ) );
+    m_applyText = pgroup->GetText( "ApplyChanges" );
+    m_applyLabel = m_applyText->GetString( 0 );
+    m_pMenu->AddMenuItem( m_applyText );
 
 MEMTRACK_POP_GROUP("CGuiScreenDisplay");
 }
@@ -188,6 +207,32 @@ void CGuiScreenDisplay::HandleMessage
 {
     if( m_state == GUI_WINDOW_STATE_RUNNING )
     {
+        if( m_previewActive )
+        {
+            if( message == GUI_MSG_CONTROLLER_BACK )
+            {
+                FinishPreview( false );
+                return;
+            }
+            if( message == GUI_MSG_CONTROLLER_SELECT ||
+                (message == GUI_MSG_MENU_SELECTION_MADE && param1 == MENU_ITEM_APPLY_CHANGES) )
+            {
+                FinishPreview( true );
+                return;
+            }
+            if( message == GUI_MSG_UPDATE )
+            {
+                if( SDL_TICKS_PASSED( SDL_GetTicks(), m_previewDeadline ) )
+                    FinishPreview( false );
+                else
+                    UpdatePreviewLabel();
+            }
+            else if( IsControllerMessage( message ) )
+            {
+                return;
+            }
+        }
+
         switch( message )
         {
             case GUI_MSG_MENU_SELECTION_MADE:
@@ -249,21 +294,8 @@ void CGuiScreenDisplay::HandleMessage
 //===========================================================================
 void CGuiScreenDisplay::InitIntro()
 {
-    // update settings
-    //
-    Win32Platform* plat = Win32Platform::GetInstance();
-
-    Win32Platform::Resolution res = plat->GetResolution();
-    m_pMenu->SetSelectionValue( MENU_ITEM_RESOLUTION,
-                                res );
-
-    int bpp = plat->GetBPP();
-    m_pMenu->SetSelectionValue( MENU_ITEM_COLOUR_DEPTH,
-                                bpp == 16 ? 0: 1 );
-
-    bool fullscreen = plat->IsFullscreen();
-    m_pMenu->SetSelectionValue( MENU_ITEM_DISPLAY_MODE,
-                                fullscreen ? 1 : 0 );
+    m_applyText->SetString( 0, m_applyLabel );
+    RefreshDisplaySelections();
 
     GuiMenuItem* menuItem = m_pMenu->GetMenuItem( MENU_ITEM_GAMMA );
     rAssert( menuItem );
@@ -302,6 +334,9 @@ void CGuiScreenDisplay::InitRunning()
 //===========================================================================
 void CGuiScreenDisplay::InitOutro()
 {
+    if( m_previewActive )
+        FinishPreview( false );
+
     // Save the config if we've changed the gamma settings
     if( m_changedGamma )
     {
@@ -329,18 +364,71 @@ void CGuiScreenDisplay::InitOutro()
 //===========================================================================
 void CGuiScreenDisplay::ApplySettings()
 {
-    // Retrieve the settings.
-    //
-    Win32Platform::Resolution res = static_cast< Win32Platform::Resolution >( m_pMenu->GetSelectionValue( MENU_ITEM_RESOLUTION ) );
+    auto* platform = Win32Platform::GetInstance();
+    const auto resolution = static_cast<Win32Platform::Resolution>( m_pMenu->GetSelectionValue( MENU_ITEM_RESOLUTION ) );
+    const int bpp = m_pMenu->GetSelectionValue( MENU_ITEM_COLOUR_DEPTH ) ? 32 : 16;
+    const auto mode = static_cast<Win32Platform::DisplayMode>( m_pMenu->GetSelectionValue( MENU_ITEM_DISPLAY_MODE ) );
 
-    int bpp = m_pMenu->GetSelectionValue( MENU_ITEM_COLOUR_DEPTH ) ? 32: 16;
+    if( resolution == platform->GetResolution() && bpp == platform->GetBPP() && mode == platform->GetDisplayMode() )
+    {
+        m_applyText->SetString( 0, m_applyLabel );
+        GetGameConfigManager()->SaveConfigFile();
+        m_changedGamma = false;
+        return;
+    }
+    m_previousResolution = platform->GetResolution();
+    m_previousBpp = platform->GetBPP();
+    m_previousMode = platform->GetDisplayMode();
 
-    bool fullscreen = m_pMenu->GetSelectionValue( MENU_ITEM_DISPLAY_MODE ) == 1;
+    if( !platform->SetResolution( resolution, bpp, mode ) )
+    {
+        RefreshDisplaySelections();
+        m_applyText->SetString( 0, "Mode unavailable" );
+        return;
+    }
 
-    // Set the resolution.
-    Win32Platform::GetInstance()->SetResolution( res, bpp, fullscreen );
+    m_previewActive = true;
+    m_previewDeadline = SDL_GetTicks() + DISPLAY_PREVIEW_MS;
+    m_previewSeconds = 0;
+    UpdatePreviewLabel();
+}
 
-    // Save the change to the config file.
-    GetGameConfigManager()->SaveConfigFile();
-    m_changedGamma = false;
+void CGuiScreenDisplay::RefreshDisplaySelections()
+{
+    const auto* platform = Win32Platform::GetInstance();
+    m_pMenu->SetSelectionValue( MENU_ITEM_RESOLUTION, platform->GetResolution() );
+    m_pMenu->SetSelectionValue( MENU_ITEM_COLOUR_DEPTH, platform->GetBPP() == 32 ? 1 : 0 );
+    m_pMenu->SetSelectionValue( MENU_ITEM_DISPLAY_MODE, platform->GetDisplayMode() );
+}
+
+void CGuiScreenDisplay::FinishPreview( bool keep )
+{
+    m_previewActive = false;
+    m_applyText->SetString( 0, m_applyLabel );
+    if( keep )
+    {
+        GetGameConfigManager()->SaveConfigFile();
+        m_changedGamma = false;
+        return;
+    }
+    auto* platform = Win32Platform::GetInstance();
+    if( !platform->SetResolution( static_cast<Win32Platform::Resolution>( m_previousResolution ),
+                                 m_previousBpp,
+                                 static_cast<Win32Platform::DisplayMode>( m_previousMode ) ) )
+        platform->SetResolution( Win32Platform::Res_800x600, 32, Win32Platform::DisplayWindowed );
+    RefreshDisplaySelections();
+}
+
+void CGuiScreenDisplay::UpdatePreviewLabel()
+{
+    const Uint32 now = SDL_GetTicks();
+    const unsigned int seconds = SDL_TICKS_PASSED( now, m_previewDeadline )
+        ? 0 : (m_previewDeadline - now + 999) / 1000;
+    if( seconds != m_previewSeconds )
+    {
+        m_previewSeconds = seconds;
+        char label[32];
+        snprintf( label, sizeof( label ), "Keep changes (%us)", seconds );
+        m_applyText->SetString( 0, label );
+    }
 }

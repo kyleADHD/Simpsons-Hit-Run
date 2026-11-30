@@ -14,6 +14,49 @@
 #include <constants/chunks.h>
 #include <constants/chunkids.hpp>
 #include <constants/srrchunks.h> // For SetChunk.
+#ifdef RAD_WIN32
+#include <pddi/gl/gltex.hpp>
+#include <SDL2/SDL.h>
+#include <cstring>
+
+namespace
+{
+bool IsWorldTextureArchive(const char* filename)
+{
+    if (!filename)
+        return false;
+    const char* basename = filename;
+    for (const char* ch = filename; *ch; ++ch)
+    {
+        if (*ch == '/' || *ch == '\\')
+            basename = ch + 1;
+    }
+    const auto length = std::strlen(basename);
+    if (length < 7 || _stricmp(basename + length - 4, ".p3d") != 0)
+        return false;
+
+    const char first = static_cast<char>(basename[0] | 0x20);
+    if (first == 'b' && basename[1] == '0' && basename[2] >= '0' && basename[2] <= '7')
+    {
+        const char* suffix = basename + 3;
+        return _stricmp(suffix, ".p3d") == 0 || _stricmp(suffix, "l.p3d") == 0 ||
+            _stricmp(suffix, "m.p3d") == 0 || _stricmp(suffix, "s.p3d") == 0 ||
+            _stricmp(suffix, "st.p3d") == 0;
+    }
+    if (first != 'l' || basename[1] < '1' || basename[1] > '7')
+        return false;
+
+    const char* section = basename + 2;
+    if (_stricmp(section, "_terra.p3d") == 0)
+        return true;
+    if (_strnicmp(section, "_sr", 3) == 0)
+        return section[3] >= '1' && section[3] <= '3' && _stricmp(section + 4, "p.p3d") == 0;
+    const char type = static_cast<char>(section[0] | 0x20);
+    return (type == 'z' || type == 'r' || type == 'i') &&
+        section[1] >= '0' && section[1] <= '9';
+}
+}
+#endif
 
 tTexture::tTexture() : texture(NULL)
 {
@@ -219,6 +262,18 @@ tTexture* tTextureLoader::LoadTexture(tChunkFile* f)
     {
         texture->SetName(name);
         texture->SetPriority(priority);
+#ifdef RAD_WIN32
+        static const bool upscaleWorld = [] {
+            const char* setting = SDL_getenv("SRR2_TEXTURE_UPSCALE");
+            return setting && std::strcmp(setting, "2") == 0;
+        }();
+        if (upscaleWorld && image && !volume && !alphaDepth &&
+            usage == PDDI_USAGE_STATIC && numMipMaps == 0 && IsWorldTextureArchive(f->GetFilename()))
+        {
+            if (auto* glTexture = dynamic_cast<pglTexture*>(texture->GetTexture()))
+                glTexture->EnableUpscale2x();
+        }
+#endif
     }
     return texture;
 }
