@@ -361,7 +361,9 @@ void UserController::OnControllerInputPointChange( unsigned int code, float valu
             int vButton = m_pController[ cont ]->GetMap( dxKey, (eDirectionType) dir, (eMapType) map );
             if( vButton != Input::INVALID_CONTROLLERID )
             {
-                SetButtonValue( vButton, dvalues[ dir ], cont == KEYBOARD, deadZone );
+                const int button = cont == GAMEPAD && vButton == InputManager::Attack
+                    ? InputManager::GamepadAttack : vButton;
+                SetButtonValue( button, dvalues[ dir ], cont == KEYBOARD, deadZone );
             }
             if( vButton == InputManager::feBack && cont != KEYBOARD )
             {
@@ -1376,6 +1378,10 @@ void UserController::ClearMappings()
 
     // Make sure these are always loaded.
     LoadFEMappings();
+
+    // Saved bindings can override these defaults when loading a profile.
+    SetMap( SLOT_PRIMARY, InputManager::Dodge, KEYBOARD, DIK_LCONTROL );
+    SetMap( SLOT_SECONDARY, InputManager::Dodge, GAMEPAD, DIJOFS_BUTTON2 );
 }
 
 void UserController::LoadFEMappings()

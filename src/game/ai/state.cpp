@@ -14,6 +14,7 @@
 //========================================
 // Foundation Tech
 #include <raddebug.hpp>
+#include <radtime.hpp>
 
 //========================================
 // Project Includes
@@ -75,6 +76,7 @@ namespace CharacterAi
 //
 //******************************************************************************
 const int MAX_CLASS_SIZE = 32; // bytes.
+static_assert( sizeof(Loco) <= MAX_CLASS_SIZE );
 FBMemoryPool State::sMemoryPool( MAX_CLASS_SIZE, 32, GMA_LEVEL_OTHER );
 
 static const char* sGetOutPassenger[] =
@@ -457,7 +459,11 @@ void InCar::Update( float timeins )
     if(m_InCarAction->IsRunning())
     {
         /*
-        if(mpCharacter->GetController()->IsButtonDown(CharacterController::Attack) && (m_GetOutState == GETOUT_NONE) )
+        if( (mpCharacter->GetController()->IsButtonDown(CharacterController::Attack)
+#ifdef RAD_WIN32
+             || mpCharacter->GetController()->IsButtonDown(CharacterController::GamepadAttack)
+#endif
+            ) && (m_GetOutState == GETOUT_NONE) )
         {
             m_InCarAction->IWannaRock(true);
         }
@@ -621,7 +627,11 @@ void Loco::SequenceAction( void )
 
     CharacterController::eIntention theIntention = mpCharacter->GetController()->GetIntention();
     
-    if((theIntention == CharacterController::Attack) && GetCheatInputSystem()->IsCheatEnabled(CHEAT_ID_KICK_TOGGLES_CHARACTER_MODEL))
+    bool isStrike = theIntention == CharacterController::Attack;
+#ifdef RAD_WIN32
+    isStrike = isStrike || theIntention == CharacterController::Punch;
+#endif
+    if(isStrike && GetCheatInputSystem()->IsCheatEnabled(CHEAT_ID_KICK_TOGGLES_CHARACTER_MODEL))
     {
         mpCharacter->GetController()->SetIntention(CharacterController::NONE);
         GetCharacterManager()->NextCheatModel();
@@ -631,7 +641,7 @@ void Loco::SequenceAction( void )
     // if we are doing a kick, and in the action range of a power coupling, 
     // turn the kick into an aciton
     // Wow, is this ever a hack.
-    if(( theIntention == CharacterController::Attack) && mpCharacter->GetActionButtonHandler( ))
+    if(isStrike && mpCharacter->GetActionButtonHandler( ))
     {
         if(dynamic_cast<ActionButton::DestroyObject*>(mpCharacter->GetActionButtonHandler( )))
         {
@@ -651,6 +661,17 @@ void Loco::SequenceAction( void )
     } 
 
     mpCharacter->GetController()->ClearIntention();
+
+#ifdef RAD_WIN32
+    if( theIntention == CharacterController::Punch || theIntention == CharacterController::Roll )
+    {
+        const auto move = theIntention == CharacterController::Punch
+            ? ProceduralMoveAction::Punch : ProceduralMoveAction::Roll;
+        mpCharacter->GetActionController()->SequenceSingleAction( new ProceduralMoveAction( mpCharacter, move ) );
+        mpCharacter->GetWalkerLocomotionAction()->StopDriver();
+        return;
+    }
+#endif
 
     // Sequence in the Dodge animation
     if( theIntention == CharacterController::Dodge )
@@ -859,6 +880,42 @@ void Loco::SequenceAction( void )
 
 void Loco::Update( float timeins )
 {
+#ifdef RAD_WIN32
+    constexpr unsigned doubleTapWindowMs = 220;
+    CharacterController* controller = mpCharacter->GetController();
+    const unsigned now = radTimeGetMilliseconds();
+    const auto intention = controller->GetIntention();
+
+    if( intention == CharacterController::GamepadAttack )
+    {
+        if( mAttackPending && now - mAttackPressedAt <= doubleTapWindowMs )
+        {
+            mAttackPending = false;
+            controller->SetIntention( CharacterController::Roll );
+            return;
+        }
+
+        if( mAttackPending && !mpCharacter->GetActionController()->IsBusy() )
+        {
+            controller->SetIntention( mPunchNext ? CharacterController::Punch : CharacterController::Attack );
+            mPunchNext = !mPunchNext;
+        }
+        else
+        {
+            controller->ClearIntention();
+        }
+
+        mAttackPressedAt = now;
+        mAttackPending = true;
+    }
+    else if( mAttackPending && now - mAttackPressedAt > doubleTapWindowMs &&
+             intention == CharacterController::NONE && !mpCharacter->GetActionController()->IsBusy() )
+    {
+        mAttackPending = false;
+        controller->SetIntention( mPunchNext ? CharacterController::Punch : CharacterController::Attack );
+        mPunchNext = !mPunchNext;
+    }
+#endif
 }
 
 

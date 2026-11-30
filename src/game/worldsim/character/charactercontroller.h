@@ -41,7 +41,12 @@ public:
         CelebrateSmall,
         CelebrateBig,
         WaveHello,
-        WaveGoodbye
+        WaveGoodbye,
+#ifdef RAD_WIN32
+        GamepadAttack,
+        Punch,
+        Roll
+#endif
 	};
 
     CharacterController( void );

@@ -759,6 +759,33 @@ private:
     float mContact;
 };
 
+#ifdef RAD_WIN32
+namespace poser
+{
+    class PoseDriver;
+    class PoseEngine;
+}
+
+class ProceduralMoveAction : public Action
+{
+public:
+    enum Move { Punch, Roll };
+
+    ProceduralMoveAction( Character* character, Move move );
+    void WakeUp( float time ) override;
+    void Update( float time ) override;
+    void Clear() override;
+
+private:
+    Character* mCharacter;
+    Move mMove;
+    float mElapsed = 0.0f;
+    float mProgress = 0.0f;
+    poser::PoseDriver* mDriver = nullptr;
+    poser::PoseEngine* mPoseEngine = nullptr;
+};
+#endif
+
 class SurfAction : public PlayAnimationAction
 {
 public:

@@ -63,7 +63,9 @@ static const char* szVirtualInputs[] =
     "P1_KBD_EBrake",
     "P1_KBD_Nitro",
     "P1_KBD_Left",
-    "P1_KBD_Right"
+    "P1_KBD_Right",
+    "Dodge",
+    "GamepadAttack"
 };
 
 //==============================================================================
@@ -108,6 +110,7 @@ eMapType VirtualInputs::GetType( int VirtualInput )
         case InputManager::MoveLeft:
         case InputManager::MoveRight:
         case InputManager::Attack:
+        case InputManager::Dodge:
         case InputManager::Jump:
         case InputManager::Sprint:
         case InputManager::DoAction:
@@ -144,6 +147,7 @@ eMapType VirtualInputs::GetType( int VirtualInput )
         case InputManager::feMouseRight:
         case InputManager::feMouseUp:
         case InputManager::feMouseDown:
+        case InputManager::GamepadAttack:
             return MAP_FRONTEND;
         default:
             {

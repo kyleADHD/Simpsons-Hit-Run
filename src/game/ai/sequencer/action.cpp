@@ -27,6 +27,13 @@
 #include <input/inputmanager.h>
 #ifdef RAD_WIN32
 #include <input/usercontrollerWin32.h>
+#include <choreo/engine.hpp>
+#include <p3d/anim/skeleton.hpp>
+#include <poser/pose.hpp>
+#include <poser/posedriver.hpp>
+#include <poser/poseengine.hpp>
+#include <algorithm>
+#include <cmath>
 #else
 #include <input/usercontroller.h>
 #endif
@@ -2186,7 +2193,11 @@ void DodgeAction::WakeUp( float timeins )
 {
     rAssert( mpAnimationDriver == NULL );
     mpAnimationDriver = mpCharacter->GetPuppet()->PlayAnimation( "dodge" );
-    rAssert( mpAnimationDriver != NULL );
+    if( mpAnimationDriver == NULL )
+    {
+        Done();
+        return;
+    }
 
     mpCharacter->GetPuppet()->SetIsDriverIndefinite( mpAnimationDriver, false );
     mpCharacter->SetBusy( true );
@@ -2219,9 +2230,12 @@ void DodgeAction::Update( float timeins)
 
 void DodgeAction::Clear()
 {
-    mpCharacter->SetBusy( false );
-    mpCharacter->GetPuppet()->StopDriver( mpAnimationDriver );
-    mpAnimationDriver = NULL;
+    if( mpAnimationDriver != NULL )
+    {
+        mpCharacter->SetBusy( false );
+        mpCharacter->GetPuppet()->StopDriver( mpAnimationDriver );
+        mpAnimationDriver = NULL;
+    }
 }
 
 float DodgeAction::SolveActualDir( float fDesiredDir, float timeins )
@@ -2235,6 +2249,179 @@ float DodgeAction::SolveActualSpeed( float fInputSpeed, float timeins )
 {
     return fInputSpeed;
 }
+
+#ifdef RAD_WIN32
+namespace
+{
+constexpr int kMovePosePass = 3;
+constexpr float kPunchDuration = 0.36f;
+constexpr float kPunchContact = 0.16f;
+constexpr float kRollDuration = 0.58f;
+
+poser::Joint* FindMoveJoint( poser::Pose& pose, const char* name )
+{
+    const int index = pose.GetSkeleton()->FindJointIndex( name );
+    return index >= 0 ? pose.GetJoint( index ) : nullptr;
+}
+
+void RotateMoveJoint( poser::Joint& joint, const rmt::Vector& axis, float angle )
+{
+    rmt::Matrix rotation;
+    rotation.FillRotation( axis, angle );
+    rmt::Matrix result = joint.GetWorldMatrix();
+    result.Mult( rotation );
+    joint.SetWorldMatrixRotation( result );
+}
+
+void AimLimb( poser::Joint& joint, const poser::Joint& child, const rmt::Vector& direction, float weight )
+{
+    rmt::Vector current = child.GetWorldTranslation() - joint.GetWorldTranslation();
+    if( current.NormalizeSafe() == 0.0f )
+        return;
+
+    rmt::Vector axis;
+    axis.CrossProduct( current, direction );
+    if( axis.NormalizeSafe() < 0.001f )
+        return;
+
+    const float dot = (std::max)( -1.0f, (std::min)( 1.0f, current.Dot( direction ) ) );
+    RotateMoveJoint( joint, axis, std::acos( dot ) * weight );
+}
+
+class MovePoseDriver : public poser::PoseDriver
+{
+public:
+    MovePoseDriver( Character& character, ProceduralMoveAction::Move move, const float& progress )
+        : mCharacter( character ), mMove( move ), mProgress( progress ) {}
+
+    void Advance( float ) override {}
+
+    void Update( poser::Pose* pose ) override
+    {
+        rmt::Vector forward;
+        mCharacter.GetFacing( forward );
+        forward.y = 0.0f;
+        if( forward.NormalizeSafe() == 0.0f )
+            return;
+
+        if( mMove == ProceduralMoveAction::Punch )
+        {
+            ApplyPunch( *pose, forward );
+            return;
+        }
+        ApplyRoll( *pose, forward );
+    }
+
+private:
+    void ApplyPunch( poser::Pose& pose, const rmt::Vector& forward ) const
+    {
+        poser::Joint* shoulder = FindMoveJoint( pose, "Shoulder_R" );
+        poser::Joint* elbow = FindMoveJoint( pose, "Elbow_R" );
+        poser::Joint* wrist = FindMoveJoint( pose, "Wrist_R" );
+        if( !shoulder || !elbow || !wrist )
+            return;
+
+        const float contact = kPunchContact / kPunchDuration;
+        const float reach = mProgress < contact ? mProgress / contact : (1.0f - mProgress) / (1.0f - contact);
+        const float extension = reach * reach * (3.0f - 2.0f * reach);
+        rmt::Vector upper = forward;
+        upper.y = -0.18f;
+        upper.NormalizeSafe();
+        AimLimb( *shoulder, *elbow, upper, extension );
+        AimLimb( *elbow, *wrist, forward, extension );
+    }
+
+    void ApplyRoll( poser::Pose& pose, const rmt::Vector& forward ) const
+    {
+        poser::Joint* pelvis = FindMoveJoint( pose, "Pelvis" );
+        if( !pelvis )
+            return;
+
+        const float tuck = std::sin( rmt::PI * mProgress );
+        rmt::Vector thigh = forward;
+        thigh.y = -0.45f;
+        thigh.NormalizeSafe();
+        rmt::Vector shin = -forward;
+        shin.y = -0.35f;
+        shin.NormalizeSafe();
+        const char* const legJoints[][3] = {
+            { "Hip_L", "Knee_L", "Ankle_L" },
+            { "Hip_R", "Knee_R", "Ankle_R" }
+        };
+        for( const auto& names : legJoints )
+        {
+            poser::Joint* hip = FindMoveJoint( pose, names[0] );
+            poser::Joint* knee = FindMoveJoint( pose, names[1] );
+            poser::Joint* ankle = FindMoveJoint( pose, names[2] );
+            if( hip && knee && ankle )
+            {
+                AimLimb( *hip, *knee, thigh, tuck );
+                AimLimb( *knee, *ankle, shin, tuck );
+            }
+        }
+
+        rmt::Vector right;
+        right.CrossProduct( rmt::Vector( 0.0f, 1.0f, 0.0f ), forward );
+        const float rotation = mProgress * mProgress * (3.0f - 2.0f * mProgress);
+        RotateMoveJoint( *pelvis, right, 2.0f * rmt::PI * rotation );
+    }
+
+    Character& mCharacter;
+    ProceduralMoveAction::Move mMove;
+    const float& mProgress;
+};
+}
+
+ProceduralMoveAction::ProceduralMoveAction( Character* character, Move move )
+    : mCharacter( character ), mMove( move )
+{
+}
+
+void ProceduralMoveAction::WakeUp( float )
+{
+    poser::PoseEngine* engine = mCharacter->GetPuppet()->GetEngine()->GetPoseEngine();
+    MovePoseDriver* driver = new MovePoseDriver( *mCharacter, mMove, mProgress );
+    driver->AddRef();
+    if( engine->AddPoseDriver( kMovePosePass, driver ) )
+    {
+        mDriver = driver;
+        mPoseEngine = engine;
+        mPoseEngine->AddRef();
+        mCharacter->SetBusy( true );
+    }
+    else
+    {
+        Done();
+    }
+    driver->Release();
+}
+
+void ProceduralMoveAction::Update( float time )
+{
+    const float previous = mElapsed;
+    mElapsed += time;
+    const float duration = mMove == Punch ? kPunchDuration : kRollDuration;
+    mProgress = (std::min)( mElapsed / duration, 1.0f );
+
+    if( mMove == Punch && previous < kPunchContact && mElapsed >= kPunchContact )
+        mCharacter->Punch();
+
+    if( mElapsed >= duration )
+        Done();
+}
+
+void ProceduralMoveAction::Clear()
+{
+    if( mDriver )
+    {
+        mPoseEngine->RemovePoseDriver( kMovePosePass, mDriver );
+        mPoseEngine->Release();
+        mPoseEngine = nullptr;
+        mDriver = nullptr;
+        mCharacter->SetBusy( false );
+    }
+}
+#endif
 
 
 

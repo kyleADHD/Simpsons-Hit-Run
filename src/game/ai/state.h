@@ -146,6 +146,11 @@ public:
 
 protected:
     unsigned mLastActionFrame;
+#ifdef RAD_WIN32
+    unsigned mAttackPressedAt = 0;
+    bool mAttackPending = false;
+    bool mPunchNext = true;
+#endif
 
     virtual void Enter( void );
 	virtual void Exit( void );

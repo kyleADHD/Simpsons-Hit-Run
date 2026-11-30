@@ -1,101 +1,30 @@
-# The Simpsons: Hit & Run
+# SRR2 Windows Port
 
-This repository contains the source code for _The Simpsons: Hit & Run_ with quite a few enhancements done to it, Such as C++ 20 & x64 Builds, Vcpkg for easier third-party 
-library management, UWP Builds & more. 
+This repository maintains a C++20 port with a 64-bit Windows build, vcpkg dependency management, and a separate UWP target. The Windows work covers borderless display, widescreen camera projection, controller input, texture filtering, and save validation.
 
-## Disclaimer
+## Build and run on Windows
 
-This repository contains modified source code and references to original game assets for preservation, and enhancement purposes only.
+1. Use Visual Studio 2026 with Desktop development with C++ and a Windows SDK.
+2. Initialize the dependency submodule with `git submodule update --init --recursive`.
+3. Run `tools\vcpkg\bootstrap-vcpkg.bat`, then `tools\vcpkg\vcpkg.exe integrate install`.
+4. Open `SRR2.sln` and build the desktop target with `ReleaseWindows | x64`. If the project requests a toolset you do not have, select the installed toolset in Visual Studio.
+5. Place the compatible desktop SDL2 runtime and game data you have permission to use beside `SRR2.exe` in `build\WINDOWS-bin-x64-ReleaseWindows`. Launch it from that directory. The clone contains source and build dependencies. Game data is supplied separately.
 
-- This project is **not affiliated with, endorsed by, or sponsored by** the original publishers or intellectual property owners.
-- No ownership of the original intellectual property is claimed.
-- This project is **not monetized** in any way (no sales, ads, sponsorships, or donations).
-- Commercial redistribution of this project or its builds is not permitted.
+Choose **Options → Display → Borderless** to use your monitor’s desktop resolution. Confirm within 15 seconds to keep the change.
 
-_The Simpsons: Hit & Run_ and all related characters, assets, audio, trademarks, and branding remain the property of their respective rights holders.
-
-## Contributing
-
-I currently don't have the time to actively work on this as much so contributations help everyone! There are some pretty bad bugs that need fixing such as the UWP memory leak.
-
-If you would like to contribute to this project please [create a fork](https://github.com/3UR/Simpsons-Hit-Run/fork) and then [open a pull request](https://github.com/3UR/Simpsons-Hit-Run/pulls).
-
-## Issues
-
-If you encounter issues, please [create an issue](https://github.com/3UR/Simpsons-Hit-Run/issues/new).
-
-### Known Bugs
-
-- Memory Corruption
-- Assets (Need a good way to include them)
-
-## Commit History
-
-All previous commit history has been archived in [this branch](https://github.com/3UR/Simpsons-Hit-Run/tree/commit-history-archive). This was done because of how messy and inconsistent the commit messages were.
-
-## Installation
-
-### Quick Installation (Pre-built Binaries)
-<!-- TODO: Clean up this section and improve instructions. -->
-
-### Desktop
-
-1. Download the latest build from the [Releases page](https://github.com/3UR/Simpsons-Hit-Run/releases/latest).
-2. Extract the contents of the zip file to your desired location.
-3. Navigate to the extracted folder and locate `SRR2.exe`.
-4. You can now run the game.
-
-For the Windows build, choose Borderless under the display settings to use your monitor's desktop resolution. The 15-second preview restores the previous mode if you leave it unconfirmed.
-
-The optional 2× texture filter applies to eligible world textures across the seven levels and bonus tracks. Run these PowerShell commands from the directory containing the Windows executable and game data.
+To enable optional 2× filtering on eligible world textures, run the following from the game directory.
 
 ~~~powershell
 $env:SRR2_TEXTURE_UPSCALE = '2'
 .\SRR2.exe
 ~~~
 
-Start the executable from a fresh shell for native textures. Windows save slots are stored as Save1 through Save4 in the game's working directory.
+Use a fresh PowerShell session to run with native textures. Windows saves use the files `Save1` through `Save4` in the game directory.
 
-### Xbox Series S|X
-> [!WARNING]  
-> Xbox One is currently not supported and will crash Xbox Series S|X is fine.
+## UWP
 
-1. Navigate to the [Releases page](https://github.com/3UR/Simpsons-Hit-Run/releases/latest).
-2. Download a file that looks like `SRR2_UWP_X.X.X.X_x64_XXX.appx`.
-3. Now navigate to the Xbox dev mode portal (https://xbox:11443/ or the local IP and port the dev mode dashboard shows you).
-4. Then press "Add" and drag and drop the AppX you downloaded.
-5. Once done it should run.
+Use the UWP configuration and the Visual Studio UWP C++ workload for this target. Desktop and UWP builds have different runtime dependencies.
 
-### Developer Installation (Building from Source)
-When working with the source you will need these installed:
+## Project and rights
 
-- Visual Studio 2026
-- C++ Language Support (In the Visual Studio installer, select the `Desktop development with C++` and `Universal Windows Platform development` options)
-- Vcpkg support (When selecting `Desktop development with C++`, make sure `Vcpkg package manager` is selected on the right side)
-
-#### Setup
-> [!NOTE]  
-> If you have already built Vcpkg projects before with Visual Studio then you can skip everything past step 3.
-
-1. Open command prompt and navigate to a directory where you want to store the source and run `git clone --recurse-submodules https://github.com/3UR/Simpsons-Hit-Run`
-2. When done you can open `SRR2.sln` with Visual Studio.
-3. Once in Visual Studio press `Tools -> Command Line -> Developer Command Prompt`
-4. A Developer Command Prompt will open enter the following `cd tools/vcpkg` and then `./bootstrap-vcpkg.bat`
-5. Once that is done run `./vcpkg integrate install`
-
-#### Building
-If the setup was successful, you should now be able to build any project in the solution. When building for UWP don't forget to change the config! (example: if it's `ReleaseWindows` make it `ReleaseUwp`).
-
-## Media
-
-### Windows
-![Screenshot 2025-02-10 092453](https://github.com/user-attachments/assets/7b5c9c6a-259d-4e5d-bd07-e429bd2f54bb)
-
-### Xbox
-[_Watch HD on YouTube_](https://www.youtube.com/watch?v=qxqnziUVz9c)
-
-https://github.com/user-attachments/assets/9793dccf-5dd6-4bbf-beb6-a6db33521a0b
-
-[_Watch HD on YouTube_](https://www.youtube.com/watch?v=l_Ii-4Wygn8)
-
-https://github.com/user-attachments/assets/ccfdb377-10ed-418b-a81b-932aad9938e1
+This is an unofficial, non-commercial preservation and enhancement project. It is not affiliated with or endorsed by the original publishers or rights holders. Original assets, audio, trademarks, and branding belong to their respective owners. Commercial redistribution of the project or its builds is not permitted.

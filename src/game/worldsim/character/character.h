@@ -307,6 +307,9 @@ public: // MEMBERS
     float GetYAdjust();
 
     void Kick();
+#ifdef RAD_WIN32
+    void Punch();
+#endif
     void Slam();
 
     void SetFadeAlpha( int fadeAlpha );
@@ -426,6 +429,7 @@ protected: // MEMBERS
     radTime64 mLastInteriorLoadCheck;
 
 private: // METHODS
+    void Strike( float angle, float height, float rearReach, float force );
     virtual void OnUpdateRoot( float timeins );
     virtual void OnPostSimUpdate(float timeins);
     void UpdateShock( float timeins );

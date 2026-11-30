@@ -688,6 +688,18 @@ void Character::ResetSpeed( void )
 static rmt::Vector dstart,dend;
 void Character::Kick()
 {
+    Strike( KICK_ANGLE, 0.0f, 1.0f, CharacterTune::sfKickingForce );
+}
+
+#ifdef RAD_WIN32
+void Character::Punch()
+{
+    Strike( 0.0f, 0.75f, 0.0f, 0.65f * CharacterTune::sfKickingForce );
+}
+#endif
+
+void Character::Strike( float angle, float height, float rearReach, float force )
+{
     if(GetInteriorManager()->IsInside())
     {
         return;
@@ -696,6 +708,7 @@ void Character::Kick()
     // Fetch the current character position
     rmt::Vector position;
     GetPosition( &position );
+    position.y += height;
 
     // Fetch character facing vector
     rmt::Vector facing;
@@ -716,9 +729,9 @@ void Character::Kick()
         right.CrossProduct( WORLD_UP, facing );
         rmt::Matrix rotation;
         rotation.Identity();
-        rotation.FillRotation( right, rmt::DegToRadian( KICK_ANGLE ));
+        rotation.FillRotation( right, rmt::DegToRadian( angle ));
         kickdir.Rotate( facing, rotation );
-        rAssert( kickdir.y > 0 );
+        rAssert( angle == 0.0f || kickdir.y > 0 );
     }
     else
     {
@@ -736,11 +749,10 @@ void Character::Kick()
     IntersectionList intersectList;
     intersectList.FillIntersectionListDynamics( position, KICK_EFFECT_RADIUS, true, this );
     DynaPhysDSG* objectHit = NULL;
-    const float KICK_RAY_LEN = 2.0f;
 
 
     rmt::Vector kickDest = position + kickdir;
-    rmt::Vector kickStart = position - kickdir;
+    rmt::Vector kickStart = position - kickdir * rearReach;
 
 
     rmt::Vector kickIntersect;
@@ -763,11 +775,11 @@ void Character::Kick()
                 {
                     // call a special kick that will reset the pastangular and pastlinear
                     // histories... 
-                    ch->ApplyKickForce( kickdir, CharacterTune::sfKickingForce );
+                    ch->ApplyKickForce( kickdir, force );
                 }
                 else
                 {
-                    ch->ApplyForce( kickdir, CharacterTune::sfKickingForce );
+                    ch->ApplyForce( kickdir, force );
                 }
                 GetEventManager()->TriggerEvent( EVENT_OBJECT_KICKED, objectHit );
             }
@@ -784,7 +796,7 @@ void Character::Kick()
                 // Lets not send EVENT_OBJECT_KICKED when the object has no collision volume
                 if ( stateprop->IsCollisionEnabled() )
                 {
-                    objectHit->ApplyForce( kickdir, CharacterTune::sfKickingForce );
+                    objectHit->ApplyForce( kickdir, force );
                     GetEventManager()->TriggerEvent( EVENT_OBJECT_KICKED, objectHit );
                 }
             }
@@ -792,7 +804,7 @@ void Character::Kick()
 
         default:
             // Make the object that got hit fly
-            objectHit->ApplyForce( kickdir, CharacterTune::sfKickingForce );
+            objectHit->ApplyForce( kickdir, force );
             InstDynaPhysDSG* toBreak = dynamic_cast<InstDynaPhysDSG*>(objectHit);
 
             if(toBreak)

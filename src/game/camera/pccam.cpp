@@ -68,6 +68,9 @@ static float gDefaultPitch = 0.0f;
 static float gPitchIncrement = 0.02f;
 static float gPitchLag = 0.05f;
 
+constexpr float STICK_TURN_RATE = 1.8f;
+constexpr float STICK_TILT_RATE = 1.05f;
+
 //*****************************************************************************
 //
 // Public Member Functions
@@ -144,9 +147,13 @@ void PCCam::Update( unsigned int milliseconds )
 
     float elevation = gDefaultElevation;
 
-    //Calculate the length and the elevation based on the mouse values.
+    float stickTurn = 0.0f;
     if ( mController )
     {
+        const float seconds = milliseconds * 0.001f;
+        stickTurn = mController->GetAxisValue( SuperCamController::stickX ) * STICK_TURN_RATE * seconds;
+        const float stickTilt = mController->GetAxisValue( SuperCamController::stickY ) * STICK_TILT_RATE * seconds;
+
         //---- Do the Elevation calculation
 
         float mouseUp = mController->GetValue( SuperCamController::mouseLookUp );
@@ -161,6 +168,7 @@ void PCCam::Update( unsigned int milliseconds )
         float mouseSense = static_cast<Mouse*>(GetInputManager()->GetController( 0 )->GetRealController( MOUSE ))->getSensitivityY();
 
         gDefaultElevation += gElevationIncrement * m_fYawVelocity * m_fAngularSpeed * mouseSense * Y_SENSE_MOD;
+        gDefaultElevation += stickTilt;
 
         //rDebugPrintf( "Angular Velocity = %g \n", m_fAngularSpeed );
 
@@ -197,6 +205,7 @@ void PCCam::Update( unsigned int milliseconds )
         float mouseSenseX = static_cast<Mouse*>(GetInputManager()->GetController( 0 )->GetRealController( MOUSE ))->getSensitivityX();
 
         gDefaultPitch += gPitchIncrement * m_fPitchVelocity * m_fAngularSpeed * mouseSenseX;
+        gDefaultPitch += stickTurn;
 
         pitch = gDefaultPitch;
     }
@@ -226,6 +235,7 @@ void PCCam::Update( unsigned int milliseconds )
 
         float currAngle = choreo::GetWorldAngle( camHeading.x, camHeading.z );
         currAngle += ROT_DIR * mouseSense * X_SENSE_MOD * GetAngularSpeed() * GetPitchVelocity();
+        currAngle += stickTurn;
 
         player->SetDesiredDir( currAngle );
 

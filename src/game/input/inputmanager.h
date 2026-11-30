@@ -134,6 +134,8 @@ public:
         P1_KBD_Nitro,
         P1_KBD_Left,
         P1_KBD_Right,
+        Dodge,
+        GamepadAttack,
         Select = feBack,        // These are mappings to PS2 buttons, needed sometimes.
         Start = feSelect,
         DPadUp = MoveUp,

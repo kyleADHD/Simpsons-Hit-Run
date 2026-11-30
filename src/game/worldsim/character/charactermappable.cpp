@@ -6,6 +6,7 @@
 #include <input/inputmanager.h>
 #ifdef RAD_WIN32
 #include <input/usercontrollerWin32.h>
+#include <ai/sequencer/action.h>
 #else
 #include <input/usercontroller.h>
 #endif
@@ -136,6 +137,8 @@ void CharacterMappable::LoadControllerMappings( unsigned int controllerId )
     Map( "Jump", CharacterController::Jump, 0, controllerId );
     Map( "Sprint", CharacterController::Dash, 0, controllerId );
     Map( "Attack", CharacterController::Attack, 0, controllerId );
+    Map( "GamepadAttack", CharacterController::GamepadAttack, 0, controllerId );
+    Map( "Dodge", CharacterController::Dodge, 0, controllerId );
     Map( "feMouseRight", CharacterController::MouseLookRight, 0, controllerId );
     Map( "feMouseLeft", CharacterController::MouseLookLeft, 0, controllerId );
 
@@ -181,6 +184,20 @@ void BipedCharacterMappable::OnButtonDown( int controllerId, int buttonId, const
             GetCharacterController()->SetIntention( CharacterController::Attack );
             break;
         }
+#ifdef RAD_WIN32
+    case CharacterController::GamepadAttack:
+        {
+            CharacterController* controller = GetCharacterController();
+            const bool jumping = controller->GetCharacter()->GetJumpLocomotionAction()->IsRunning();
+            controller->SetIntention( jumping ? CharacterController::Attack : CharacterController::GamepadAttack );
+            break;
+        }
+    case CharacterController::Dodge:
+        {
+            GetCharacterController()->SetIntention( CharacterController::Dodge );
+            break;
+        }
+#endif
     default:
         {
             break;
