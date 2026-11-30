@@ -203,6 +203,15 @@ struct IRadMoviePlayer2 : public IRefCount
     virtual bool GetVideoFrameInfo( VideoFrameInfo * pFrameInfo ) = 0;
     virtual float GetFrameRate( void ) = 0;
     virtual unsigned int GetCurrentFrameNumber( void ) = 0;
+
+    //
+    // Milliseconds until the decoded video frame is due to be shown. Returns
+    // 0 when the player needs servicing now: no frame is waiting, or the
+    // waiting frame is already due. Callers can sleep for this long instead
+    // of polling the player.
+    //
+
+    virtual unsigned int GetMillisecondsUntilNextFrame( void ) = 0;
 };
 
 //=============================================================================

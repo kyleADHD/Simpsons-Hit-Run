@@ -54,6 +54,61 @@
 // needed for the mouse reset hack.
 static int maxes[] = { DIMOFS_X, DIMOFS_Y, DIMOFS_Z };
 
+//
+// Gamepad layout for the default bindings.
+//
+// Gamepads report the layout DirectInput gives an Xbox-style controller (see
+// radControllerSDLGamepad): left stick on X/Y, right stick on Rx/Ry, both
+// triggers on Z with the left trigger above centre and the right below, and
+// Back/Start on buttons 6/7.
+//
+// The original defaults were written for generic gamepads of the time, which
+// put the right stick on Z/Rz and the triggers on buttons 6/7. On an Xbox
+// layout that left the camera on the triggers and Accelerate and Sprint on
+// Start. The defaults below keep the original physical controls: each
+// trigger, and each right-stick direction, does what it did on those pads.
+//
+static const int PAD_RIGHT_STICK_X = DIJOFS_RX;
+static const int PAD_RIGHT_STICK_Y = DIJOFS_RY;
+static const int PAD_LEFT_TRIGGER = DIJOFS_Z;
+static const eDirectionType PAD_LEFT_TRIGGER_DIR = DIR_UP;
+static const int PAD_RIGHT_TRIGGER = DIJOFS_Z;
+static const eDirectionType PAD_RIGHT_TRIGGER_DIR = DIR_DOWN;
+
+// Written to the profile once its gamepad bindings use the layout above.
+static const char* const GAMEPAD_LAYOUT_PROPERTY = "gamepadlayout";
+static const char* const GAMEPAD_LAYOUT_VALUE = "xinput";
+
+// Old gamepad defaults and their replacements. Profiles saved before the
+// layout change are updated only where a binding still matches its old
+// default, so bindings a player chose are kept. Listed in the same order as
+// LoadDefaults() so shared inputs end up assigned the same way.
+struct GamepadDefaultMigration
+{
+    int virtualKey;
+    int oldKey;
+    eDirectionType oldDir;
+    int newKey;
+    eDirectionType newDir;
+};
+
+static const GamepadDefaultMigration s_GamepadDefaultMigrations[] =
+{
+    { InputManager::Sprint,            DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::Accelerate,        DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::Reverse,           DIJOFS_BUTTON6, DIR_UP,   PAD_LEFT_TRIGGER,  PAD_LEFT_TRIGGER_DIR },
+    { InputManager::CameraLeft,        DIJOFS_Z,       DIR_DOWN, PAD_RIGHT_STICK_X, DIR_DOWN },
+    { InputManager::CameraRight,       DIJOFS_Z,       DIR_UP,   PAD_RIGHT_STICK_X, DIR_UP },
+    { InputManager::CameraMoveIn,      DIJOFS_RZ,      DIR_UP,   PAD_RIGHT_STICK_Y, DIR_UP },
+    { InputManager::CameraMoveOut,     DIJOFS_RZ,      DIR_DOWN, PAD_RIGHT_STICK_Y, DIR_DOWN },
+    { InputManager::CameraZoom,        DIJOFS_BUTTON6, DIR_UP,   PAD_LEFT_TRIGGER,  PAD_LEFT_TRIGGER_DIR },
+    { InputManager::CameraLookUp,      DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::CameraCarLeft,     DIJOFS_Z,       DIR_DOWN, PAD_RIGHT_STICK_X, DIR_DOWN },
+    { InputManager::CameraCarRight,    DIJOFS_Z,       DIR_UP,   PAD_RIGHT_STICK_X, DIR_UP },
+    { InputManager::CameraCarLookUp,   DIJOFS_RZ,      DIR_UP,   PAD_RIGHT_STICK_Y, DIR_UP },
+    { InputManager::CameraCarLookBack, DIJOFS_RZ,      DIR_DOWN, PAD_RIGHT_STICK_Y, DIR_DOWN },
+};
+
 #ifdef WORLD_BUILDER
 #ifdef CONTROLLER_DEBUG
 #undef CONTROLLER_DEBUG
@@ -1009,11 +1064,11 @@ void UserController::LoadDefaults()
     SetMap( SLOT_SECONDARY, InputManager::MoveRight, GAMEPAD, DIJOFS_X, DIR_UP );
     SetMap( SLOT_SECONDARY, InputManager::Attack, GAMEPAD, DIJOFS_BUTTON0 );
     SetMap( SLOT_SECONDARY, InputManager::Jump, GAMEPAD, DIJOFS_BUTTON3 );
-    SetMap( SLOT_SECONDARY, InputManager::Sprint, GAMEPAD, DIJOFS_BUTTON7 );
+    SetMap( SLOT_SECONDARY, InputManager::Sprint, GAMEPAD, PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR );
     SetMap( SLOT_SECONDARY, InputManager::DoAction, GAMEPAD, DIJOFS_BUTTON4 );
 
-    SetMap( SLOT_SECONDARY, InputManager::Accelerate, GAMEPAD, DIJOFS_BUTTON7 );
-    SetMap( SLOT_SECONDARY, InputManager::Reverse, GAMEPAD, DIJOFS_BUTTON6 );
+    SetMap( SLOT_SECONDARY, InputManager::Accelerate, GAMEPAD, PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR );
+    SetMap( SLOT_SECONDARY, InputManager::Reverse, GAMEPAD, PAD_LEFT_TRIGGER, PAD_LEFT_TRIGGER_DIR );
     SetMap( SLOT_SECONDARY, InputManager::SteerLeft, GAMEPAD, DIJOFS_X, DIR_DOWN );
     SetMap( SLOT_SECONDARY, InputManager::SteerRight, GAMEPAD, DIJOFS_X, DIR_UP );
     SetMap( SLOT_SECONDARY, InputManager::GetOutCar, GAMEPAD, DIJOFS_BUTTON4 );
@@ -1021,17 +1076,17 @@ void UserController::LoadDefaults()
     SetMap( SLOT_SECONDARY, InputManager::Horn, GAMEPAD, DIJOFS_BUTTON2 );
     SetMap( SLOT_SECONDARY, InputManager::ResetCar, GAMEPAD, DIJOFS_BUTTON5 );
 
-    SetMap( SLOT_SECONDARY, InputManager::CameraLeft, GAMEPAD, DIJOFS_Z, DIR_DOWN );
-    SetMap( SLOT_SECONDARY, InputManager::CameraRight, GAMEPAD, DIJOFS_Z, DIR_UP );
-    SetMap( SLOT_SECONDARY, InputManager::CameraMoveIn, GAMEPAD, DIJOFS_RZ, DIR_UP );
-    SetMap( SLOT_SECONDARY, InputManager::CameraMoveOut, GAMEPAD, DIJOFS_RZ, DIR_DOWN );
-    SetMap( SLOT_SECONDARY, InputManager::CameraZoom, GAMEPAD, DIJOFS_BUTTON6 );
-    SetMap( SLOT_SECONDARY, InputManager::CameraLookUp, GAMEPAD, DIJOFS_BUTTON7 );
+    SetMap( SLOT_SECONDARY, InputManager::CameraLeft, GAMEPAD, PAD_RIGHT_STICK_X, DIR_DOWN );
+    SetMap( SLOT_SECONDARY, InputManager::CameraRight, GAMEPAD, PAD_RIGHT_STICK_X, DIR_UP );
+    SetMap( SLOT_SECONDARY, InputManager::CameraMoveIn, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_UP );
+    SetMap( SLOT_SECONDARY, InputManager::CameraMoveOut, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_DOWN );
+    SetMap( SLOT_SECONDARY, InputManager::CameraZoom, GAMEPAD, PAD_LEFT_TRIGGER, PAD_LEFT_TRIGGER_DIR );
+    SetMap( SLOT_SECONDARY, InputManager::CameraLookUp, GAMEPAD, PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR );
     SetMap( SLOT_SECONDARY, InputManager::CameraToggle, GAMEPAD, DIJOFS_BUTTON5 );
-    SetMap( SLOT_SECONDARY, InputManager::CameraCarLeft, GAMEPAD, DIJOFS_Z, DIR_DOWN );
-    SetMap( SLOT_SECONDARY, InputManager::CameraCarRight, GAMEPAD, DIJOFS_Z, DIR_UP );
-    SetMap( SLOT_SECONDARY, InputManager::CameraCarLookUp, GAMEPAD, DIJOFS_RZ, DIR_UP );
-    SetMap( SLOT_SECONDARY, InputManager::CameraCarLookBack, GAMEPAD, DIJOFS_RZ, DIR_DOWN );
+    SetMap( SLOT_SECONDARY, InputManager::CameraCarLeft, GAMEPAD, PAD_RIGHT_STICK_X, DIR_DOWN );
+    SetMap( SLOT_SECONDARY, InputManager::CameraCarRight, GAMEPAD, PAD_RIGHT_STICK_X, DIR_UP );
+    SetMap( SLOT_SECONDARY, InputManager::CameraCarLookUp, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_UP );
+    SetMap( SLOT_SECONDARY, InputManager::CameraCarLookBack, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_DOWN );
     
 
     // Initialize the game settings
@@ -1064,6 +1119,7 @@ void UserController::LoadConfig( ConfigString& config )
     int cont;
     int dxKey;
     int dir;
+    bool hasCurrentGamepadLayout = false;
 
     // Load the mappings.
     while ( config.ReadProperty( property, value ) )
@@ -1178,6 +1234,30 @@ void UserController::LoadConfig( ConfigString& config )
             if( end != value && *end == '\0' && parsed >= 0.0f && parsed <= 0.5f )
                 m_gamepadDeadZone = parsed;
         }
+        else if( _stricmp( property, GAMEPAD_LAYOUT_PROPERTY ) == 0 )
+        {
+            hasCurrentGamepadLayout = _stricmp( value, GAMEPAD_LAYOUT_VALUE ) == 0;
+        }
+    }
+
+    if( !hasCurrentGamepadLayout )
+    {
+        MigrateGamepadDefaults();
+    }
+}
+
+void UserController::MigrateGamepadDefaults()
+{
+    for( const GamepadDefaultMigration& migration : s_GamepadDefaultMigrations )
+    {
+        eControllerType cont;
+        int dxKey;
+        eDirectionType dir;
+        if( GetMap( SLOT_SECONDARY, migration.virtualKey, cont, dxKey, dir ) &&
+            cont == GAMEPAD && dxKey == migration.oldKey && dir == migration.oldDir )
+        {
+            SetMap( SLOT_SECONDARY, migration.virtualKey, GAMEPAD, migration.newKey, migration.newDir );
+        }
     }
 }
 
@@ -1225,6 +1305,8 @@ void UserController::SaveConfig( ConfigString& config )
 
     sprintf( value, "%.3f", m_gamepadDeadZone );
     config.WriteProperty( "gamepaddeadzone", value );
+
+    config.WriteProperty( GAMEPAD_LAYOUT_PROPERTY, GAMEPAD_LAYOUT_VALUE );
 }
 
 void UserController::RemapButton( int map, int VirtualButton, ButtonMappedCallback* callback )

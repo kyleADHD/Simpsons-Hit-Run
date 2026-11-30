@@ -14,6 +14,54 @@
 #include <p3d/matrixstack.hpp>
 
 #include <string.h>
+
+#ifdef RAD_WIN32
+#include <pddi/pddi.hpp>
+#include <pddi/gl/gltex.hpp>
+#include <SDL2/SDL.h>
+#include <stdlib.h>
+
+namespace
+{
+// How much to enlarge font textures when they load. The fonts were drawn
+// for 480-line TV output, so at today's resolutions each texel covers
+// several pixels and bilinear filtering blurs the letters.
+//
+// SRR2_FONT_UPSCALE=1, 2 or 4 picks a factor; 1 keeps the original
+// textures. Otherwise: 4 at 1440 lines and above, 2 below.
+int FontUpscaleFactor()
+{
+    static const int forced = [] {
+        const char* setting = SDL_getenv( "SRR2_FONT_UPSCALE" );
+        const int value = setting ? atoi( setting ) : 0;
+        return ( value == 1 || value == 2 || value == 4 ) ? value : 0;
+    }();
+    if( forced != 0 )
+    {
+        return forced;
+    }
+    const int height = p3d::display ? p3d::display->GetHeight() : 0;
+    return height >= 1440 ? 4 : 2;
+}
+
+void UpscaleFontTexture( tTexture* texture )
+{
+    const int factor = FontUpscaleFactor();
+    if( texture == NULL || factor <= 1 )
+    {
+        return;
+    }
+    if( pglTexture* glTexture = dynamic_cast<pglTexture*>( texture->GetTexture() ) )
+    {
+        // Large atlases get 2x at most to bound memory.
+        if( !glTexture->EnableGlyphUpscale( texture->GetWidth() > 256 ? 2 : factor ) )
+        {
+            glTexture->EnableGlyphUpscale( 2 );
+        }
+    }
+}
+}
+#endif
 static const unsigned TEXTURE_FONT_VERSION = 0;
 
 const unsigned int BACKGROUND_GLYPH_INDEX = 0;
@@ -430,6 +478,9 @@ tTextureFontLoader::LoadObject(tChunkFile* f, tEntityStore* store)
             {
                 P3DASSERT(currTex<font->numTextures);
                 tTexture* texture = loader->LoadTexture(f);
+#ifdef RAD_WIN32
+                UpscaleFontTexture(texture);
+#endif
                 tRefCounted::Assign(font->textures[currTex],texture);
                 currTex++;
                 break;

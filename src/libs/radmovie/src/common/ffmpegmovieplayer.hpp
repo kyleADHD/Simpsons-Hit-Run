@@ -92,6 +92,7 @@ class radMoviePlayer
         virtual bool  GetVideoFrameInfo(VideoFrameInfo *frameInfo);
         virtual float GetFrameRate( void );
         virtual unsigned int GetCurrentFrameNumber( void );
+        virtual unsigned int GetMillisecondsUntilNextFrame( void );
 
         //
         // Internal public functions

@@ -135,6 +135,62 @@ void UpscaleTexture2x(const unsigned char* source, int width, int height, unsign
 }
 }
 
+namespace
+{
+// Resamples a text texture by 2 or 4. Glyph textures are mostly transparent,
+// so colour is filtered premultiplied by alpha; filtering straight colour
+// would pull the black of empty texels into the edges of the letters.
+std::vector<unsigned char> UpscaleGlyphTexture(const unsigned char* source, int width, int height, int factor)
+{
+    std::vector<unsigned char> current(source, source + width * height * 4);
+    for (size_t i = 0; i < current.size(); i += 4)
+    {
+        const int alpha = current[i + 3];
+        for (int channel = 0; channel < 3; ++channel)
+            current[i + channel] = static_cast<unsigned char>((current[i + channel] * alpha + 127) / 255);
+    }
+
+    for (int scale = 1; scale < factor; scale *= 2)
+    {
+        std::vector<unsigned char> larger(current.size() * 4);
+        UpscaleTexture2x(current.data(), width, height, larger.data());
+        current.swap(larger);
+        width *= 2;
+        height *= 2;
+    }
+
+    // Resampling softens edges in proportion to the scale. Steepen alpha
+    // around its midpoint to keep strokes as firm as the original artwork.
+    const int contrast = factor >= 4 ? 160 : 132; // percent
+    for (size_t i = 0; i < current.size(); i += 4)
+    {
+        const int premultipliedAlpha = current[i + 3];
+        const int alpha = std::clamp(128 + (premultipliedAlpha - 128) * contrast / 100, 0, 255);
+        current[i + 3] = static_cast<unsigned char>(alpha);
+        for (int channel = 0; channel < 3; ++channel)
+        {
+            // Undo the premultiply against the filtered alpha, then apply the new alpha's coverage.
+            const int straight = premultipliedAlpha ? std::min(255, current[i + channel] * 255 / premultipliedAlpha) : 0;
+            current[i + channel] = static_cast<unsigned char>(straight);
+        }
+    }
+    return current;
+}
+}
+
+bool pglTexture::EnableGlyphUpscale(int factor)
+{
+    if ((factor == 2 || factor == 4) && !gltexture && !upscale2x && lock.depth == 32 &&
+        (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
+        xSize * factor <= context->GetMaxTextureDimension() &&
+        ySize * factor <= context->GetMaxTextureDimension())
+    {
+        glyphUpscale = factor;
+        return true;
+    }
+    return false;
+}
+
 void pglTexture::EnableUpscale2x()
 {
     if (!gltexture && lock.depth == 32 && (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
@@ -168,7 +224,7 @@ void pglTexture::SetGLState(void)
         else
         {
             const GLenum format = lock.native ? GL_BGRA_EXT : GL_RGBA;
-            const int scale = upscale2x ? 2 : 1;
+            const int scale = upscale2x ? 2 : glyphUpscale;
             const int uploadWidth = xSize * scale;
             const int uploadHeight = ySize * scale;
             const void* pixels = bits[0];
@@ -178,6 +234,12 @@ void pglTexture::SetGLState(void)
                 upscaledPixels.resize(uploadWidth * uploadHeight * 4);
                 UpscaleTexture2x(reinterpret_cast<const unsigned char*>(bits[0]),
                                 xSize, ySize, upscaledPixels.data());
+                pixels = upscaledPixels.data();
+            }
+            else if (glyphUpscale > 1)
+            {
+                upscaledPixels = UpscaleGlyphTexture(reinterpret_cast<const unsigned char*>(bits[0]),
+                                                     xSize, ySize, glyphUpscale);
                 pixels = upscaledPixels.data();
             }
             if (needsStorage)

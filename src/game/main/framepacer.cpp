@@ -27,6 +27,42 @@ namespace
     // high-resolution waitable timer can wake up to about half a
     // millisecond late.
     constexpr radTime64 SpinMicroseconds = 1000;
+
+#ifdef RAD_WIN32
+    // Shared by every caller. All callers run on the main thread.
+    HANDLE GetWaitTimer()
+    {
+        static HANDLE timer = ::CreateWaitableTimerExW( nullptr, nullptr,
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS );
+        return timer; // NULL before Windows 10 1803; callers then spin.
+    }
+#endif
+}
+
+void PreciseSleepUntil( radTime64 deadlineMicroseconds )
+{
+    radTime64 now = radTimeGetMicroseconds64();
+
+#ifdef RAD_WIN32
+    HANDLE timer = GetWaitTimer();
+    if( timer != nullptr && deadlineMicroseconds > now + SpinMicroseconds )
+    {
+        // Relative due time in 100 ns units.
+        LARGE_INTEGER due;
+        due.QuadPart = -static_cast<LONGLONG>( ( deadlineMicroseconds - now - SpinMicroseconds ) * 10 );
+        if( ::SetWaitableTimerEx( timer, &due, 0, nullptr, nullptr, nullptr, 0 ) )
+        {
+            ::WaitForSingleObject( timer, INFINITE );
+        }
+        now = radTimeGetMicroseconds64();
+    }
+#endif
+
+    while( now < deadlineMicroseconds )
+    {
+        std::this_thread::yield();
+        now = radTimeGetMicroseconds64();
+    }
 }
 
 FramePacer::FramePacer()
@@ -36,19 +72,8 @@ FramePacer::FramePacer()
       mElapsedSeconds( 0.0f ),
       mFrameRateLimit( 0.0 ),
       mFramePeriodMicroseconds( 0 ),
-      mNextFrameMicroseconds( 0 ),
-      mWaitTimer( nullptr )
+      mNextFrameMicroseconds( 0 )
 {
-}
-
-FramePacer::~FramePacer()
-{
-#ifdef RAD_WIN32
-    if( mWaitTimer != nullptr )
-    {
-        ::CloseHandle( static_cast<HANDLE>( mWaitTimer ) );
-    }
-#endif
 }
 
 void FramePacer::Start()
@@ -105,15 +130,6 @@ void FramePacer::SetFrameRateLimit( double framesPerSecond )
     mFrameRateLimit = framesPerSecond;
     mFramePeriodMicroseconds = static_cast<radTime64>( 1.0e6 / framesPerSecond + 0.5 );
     mNextFrameMicroseconds = radTimeGetMicroseconds64() + mFramePeriodMicroseconds;
-
-#ifdef RAD_WIN32
-    if( mWaitTimer == nullptr )
-    {
-        // Windows 10 1803 and later. Older systems fall back to spinning.
-        mWaitTimer = ::CreateWaitableTimerExW( nullptr, nullptr,
-            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS );
-    }
-#endif
 }
 
 void FramePacer::LimitFrameRate()
@@ -123,7 +139,7 @@ void FramePacer::LimitFrameRate()
         return;
     }
 
-    WaitUntil( mNextFrameMicroseconds );
+    PreciseSleepUntil( mNextFrameMicroseconds );
 
     // Schedule from the previous deadline to hold the average rate. After a
     // long frame, restart from now instead of rushing to catch up.
@@ -132,31 +148,5 @@ void FramePacer::LimitFrameRate()
     if( mNextFrameMicroseconds + mFramePeriodMicroseconds < now )
     {
         mNextFrameMicroseconds = now + mFramePeriodMicroseconds;
-    }
-}
-
-void FramePacer::WaitUntil( radTime64 deadlineMicroseconds )
-{
-    radTime64 now = radTimeGetMicroseconds64();
-
-#ifdef RAD_WIN32
-    if( mWaitTimer != nullptr && deadlineMicroseconds > now + SpinMicroseconds )
-    {
-        // Relative due time in 100 ns units.
-        LARGE_INTEGER due;
-        due.QuadPart = -static_cast<LONGLONG>( ( deadlineMicroseconds - now - SpinMicroseconds ) * 10 );
-        HANDLE timer = static_cast<HANDLE>( mWaitTimer );
-        if( ::SetWaitableTimerEx( timer, &due, 0, nullptr, nullptr, nullptr, 0 ) )
-        {
-            ::WaitForSingleObject( timer, INFINITE );
-        }
-        now = radTimeGetMicroseconds64();
-    }
-#endif
-
-    while( now < deadlineMicroseconds )
-    {
-        std::this_thread::yield();
-        now = radTimeGetMicroseconds64();
     }
 }

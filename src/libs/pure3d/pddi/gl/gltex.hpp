@@ -44,6 +44,12 @@ public:
     void SetGLState(void);
     void EnableUpscale2x();
 
+    // Uploads the texture at 2x or 4x its size, resampled for text: colour
+    // is filtered with premultiplied alpha and glyph edges are kept firm.
+    // UVs are normalized, so glyph placement is unchanged. Returns false if
+    // the texture is not an uncompressed 32-bit image that fits.
+    bool EnableGlyphUpscale(int factor);
+
 protected:
     pglContext* context;
 
@@ -54,6 +60,7 @@ protected:
 
     bool valid;
     bool upscale2x = false;
+    int glyphUpscale = 1;
     unsigned int gltexture;
     int priority;
 

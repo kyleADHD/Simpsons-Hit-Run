@@ -242,6 +242,10 @@ protected:
     void ClearMappings();
     void LoadFEMappings();
 
+    // Moves gamepad bindings that still match the pre-Xbox-layout defaults
+    // to the current defaults. Runs for profiles saved before the change.
+    void MigrateGamepadDefaults();
+
 private:
 
     int m_controllerId;

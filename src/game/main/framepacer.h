@@ -16,6 +16,12 @@
 
 #include <radtime.hpp>
 
+// Blocks the calling thread until radTimeGetMicroseconds64() reaches the
+// deadline. Sleeps in a high-resolution timer where the system has one and
+// spins only for the last millisecond, so it is accurate without holding a
+// CPU core busy.
+void PreciseSleepUntil( radTime64 deadlineMicroseconds );
+
 class FramePacer
 {
 public:
@@ -26,7 +32,6 @@ public:
     static constexpr unsigned int MaxFrameMilliseconds = 350;
 
     FramePacer();
-    ~FramePacer();
 
     FramePacer( const FramePacer& ) = delete;
     FramePacer& operator=( const FramePacer& ) = delete;
@@ -54,8 +59,6 @@ public:
     double GetFrameRateLimit() const { return mFrameRateLimit; }
 
 private:
-    void WaitUntil( radTime64 deadlineMicroseconds );
-
     radTime64    mLastFrameMicroseconds;
     radTime64    mRemainderMicroseconds;
     unsigned int mElapsedMilliseconds;
@@ -64,8 +67,6 @@ private:
     double       mFrameRateLimit;
     radTime64    mFramePeriodMicroseconds;
     radTime64    mNextFrameMicroseconds;
-
-    void*        mWaitTimer;
 };
 
 #endif // FRAMEPACER_H

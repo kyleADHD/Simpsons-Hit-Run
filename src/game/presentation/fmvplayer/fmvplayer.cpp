@@ -25,6 +25,7 @@
 //========================================
 // Project Includes
 //========================================
+#include <main/framepacer.h>
 #include <main/game.h>
 #include <main/platform.h>
 #include <gameflow/gameflow.h>
@@ -385,6 +386,20 @@ void FMVPlayer::DoRender()
         {
             // [ps] Here we are paused, so fall out to the regular game.
             break;
+        }
+
+        // The next frame is decoded and waiting for its presentation time.
+        // Sleep until then instead of polling, in short steps so the sound
+        // and file systems above keep being serviced.
+        if( !mFrameReady && state == IRadMoviePlayer2::Playing )
+        {
+            const unsigned int MaxSleepMs = 8;
+            const unsigned int waitMs = m_refIRadMoviePlayer->GetMillisecondsUntilNextFrame( );
+            if( waitMs > 0 )
+            {
+                const unsigned int sleepMs = waitMs < MaxSleepMs ? waitMs : MaxSleepMs;
+                PreciseSleepUntil( radTimeGetMicroseconds64( ) + sleepMs * 1000 );
+            }
         }
     }
 

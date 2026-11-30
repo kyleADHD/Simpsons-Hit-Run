@@ -423,6 +423,23 @@ unsigned int radMoviePlayer::GetCurrentFrameNumber( void )
 }
 
 //=============================================================================
+// radMoviePlayer::GetMillisecondsUntilNextFrame
+//=============================================================================
+
+unsigned int radMoviePlayer::GetMillisecondsUntilNextFrame( void )
+{
+    if( m_State != IRadMoviePlayer2::Playing || m_VideoFrameState != VideoFrame_Locked )
+    {
+        return 0;
+    }
+
+    // Service() presents the frame once the elapsed time passes its
+    // presentation time, so it is due one millisecond after that.
+    const unsigned int now = m_refIRadStopwatch->GetElapsedTime( );
+    return m_PresentationTime >= now ? m_PresentationTime - now + 1 : 0;
+}
+
+//=============================================================================
 // radMoviePlayer::Service
 //=============================================================================
 

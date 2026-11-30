@@ -28,6 +28,7 @@ These environment variables also change the Windows build. Set them before launc
 | `SRR2_FPS_LIMIT` | Caps the frame rate, for example `60` or `144`. Accepts 10 to 1000. Unset means no cap. |
 | `SRR2_GAMEPAD_BACKEND` | Set to `dinput` to read gamepads through DirectInput instead of SDL. By default, any gamepad SDL recognises uses SDL, which adds hot-plugging and rumble. |
 | `SRR2_FRAME_REPORT` | Writes per-frame work times to the given CSV path. |
+| `SRR2_FONT_UPSCALE` | Sets how much the game's fonts are enlarged and sharpened when they load: `1` (original), `2` or `4`. Unset means 2 below 1440 lines and 4 at 1440 and above. |
 
 Gamepads read through SDL keep the button layout DirectInput reported for Xbox-style controllers, so bindings saved in `simpsons.ini` still apply.
 
