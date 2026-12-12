@@ -301,6 +301,17 @@ void CharacterRenderable::DisplayShadow( tPose* pose, const BlobShadowParams* Bl
             return;
         }
         float cameraToShadow = camPos.Magnitude();
+
+        // Within this distance the renderer draws the character's real
+        // shadow, so the blob would only darken it twice. Farther away, where
+        // real shadows fade out, the blob stays. Super Sprint keeps its
+        // coloured blobs, which show whose character is whose.
+        if( cameraToShadow < p3d::pddi->GetRealtimeShadowDistance() &&
+            ::GetGameplayManager()->GetGameType() != GameplayManager::GT_SUPERSPRINT )
+        {
+            END_PROFILE( "Char Blobby Shadow" );
+            return;
+        }
 		camPos.Normalize();
         camPos.Scale( 0.25f );
 		rmt::Matrix transform;

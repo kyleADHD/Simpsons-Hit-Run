@@ -28,6 +28,8 @@ public :
     void BeginFrame();
     void EndFrame();
     void PostProcessScene();
+    void SetViewMatrix(const pddiMatrix* worldToCamera);
+    float GetRealtimeShadowDistance();
 
     // buffer clearing
     void Clear(unsigned bufferMask);
@@ -145,6 +147,14 @@ public:
     void Display(void);
 
     // Triangle geometry with normals, which the outline pass can inflate.
+    bool CanCastShadow() const
+    {
+        return primType == PDDI_PRIM_TRIANGLES || primType == PDDI_PRIM_TRISTRIP;
+    }
+
+    // Copies this mesh, as drawn with modelView, into the shadow batch.
+    void AddToShadowBatch(const float* modelView) const;
+
     bool CanOutline() const
     {
         return normal != NULL && (vertexType & PDDI_V_NORMAL) &&

@@ -22,6 +22,7 @@
 #include <radobject.hpp>
 // file reading before radtech
 #include <stdio.h>
+#include <share.h>
 
 //========================================
 // Project Includes
@@ -40,9 +41,29 @@ static void ProcessCommandLineArguments( int argc, char *argv[] );
 
 static void ProcessCommandLineArgumentsFromFile();
 
+// SRR2_LOG_FILE=<path> also appends log messages to that file, for seeing
+// what the renderer reports without a debugger attached.
+static FILE* OpenLogFile()
+{
+    const char* path = SDL_getenv( "SRR2_LOG_FILE" );
+    if( path == NULL || *path == '\0' )
+    {
+        return NULL;
+    }
+    // Shared, so the log can be read while the game runs.
+    return _fsopen( path, "a", _SH_DENYNO );
+}
+
 static void LogOutputFunction(void* userdata, int category, SDL_LogPriority priority, const char* message)
 {
     rDebugPrintf("[SDL] %s\n", message);
+
+    static FILE* logFile = OpenLogFile();
+    if( logFile != NULL )
+    {
+        fprintf( logFile, "%s\n", message );
+        fflush( logFile );
+    }
 }
 
 //=============================================================================

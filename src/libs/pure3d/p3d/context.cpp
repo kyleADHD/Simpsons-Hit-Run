@@ -208,6 +208,7 @@ void tContext::LoadViewMatrix(const rmt::Matrix &matrix, const rmt::Matrix &inve
     CVM = matrix;
     CVMI = inverseMatrix;
     stack->Load(CVM);
+    RenderContext->SetViewMatrix(&CVM);
 }
 
 // Get address of the current view matrix

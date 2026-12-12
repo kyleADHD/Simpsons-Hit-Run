@@ -501,6 +501,16 @@ public:
     // without post-processing do nothing.
     PDDI_INTERFACE void PostProcessScene() {}
 
+    // The world-to-camera matrix of the view being drawn, set as each view
+    // begins. Devices that cast real-time shadows use it to keep the sun's
+    // shadow map fixed in the world as the camera moves.
+    PDDI_INTERFACE void SetViewMatrix(const pddiMatrix* worldToCamera) {}
+
+    // Distance from the camera, in metres, within which the device draws
+    // real-time shadows for characters and objects, or 0 if it does not.
+    // Simpler stand-in shadows (blobs) can be skipped inside it.
+    PDDI_INTERFACE float GetRealtimeShadowDistance() { return 0.0f; }
+
     // buffer clearing
     PDDI_INTERFACE void SetClearColour(pddiColour colour) PDDI_PURE;
     PDDI_INTERFACE pddiColour GetClearColour(void) PDDI_PURE;

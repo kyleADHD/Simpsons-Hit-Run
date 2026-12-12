@@ -6,6 +6,7 @@
 
 #include <pddi/gl/gl.hpp>
 #include <pddi/gl/glshader.hpp>
+#include <pddi/gl/glshadow.hpp>
 #include <SDL2/SDL.h>
 
 namespace
@@ -121,10 +122,47 @@ void main()
 )GLSL";
 
 // Specular is added after texturing, as GL_SEPARATE_SPECULAR_COLOR does.
+// Real-time shadows (glshadow.cpp) darken the surface before fog.
 const char* const s_fragmentSource = R"GLSL(
 uniform sampler2D uTexture;
 uniform int uTextured;
 uniform int uFog;
+
+uniform int uShadow;               // receive real-time shadows
+uniform int uShadowDebug;
+uniform sampler2DShadow uShadowMap;
+uniform mat4 uEyeToShadow;
+uniform vec4 uShadowBounds;        // shadow map area under casters
+uniform vec3 uShadowColour;
+uniform vec2 uShadowFade;          // eye distance where shadows fade out
+uniform float uShadowTexel;
+
+// How much of the sun this point is shadowed from, 0 to 1.
+float Shade(vec3 eyePosition, out bool covered)
+{
+    vec3 coord = (uEyeToShadow * vec4(eyePosition, 1.0)).xyz;
+    vec2 fromCentre = abs(coord.xy - 0.5);
+    float edge = max(fromCentre.x, fromCentre.y);
+    covered = edge < 0.5 && coord.z < 1.0;
+    if (!covered ||
+        any(lessThan(coord.xy, uShadowBounds.xy)) || any(greaterThan(coord.xy, uShadowBounds.zw)))
+        return 0.0;
+
+    // Four taps half a texel apart, each a 2x2 hardware comparison: a soft
+    // edge about two centimetres wide.
+    float depth = coord.z - 0.0002;
+    float lit = shadow2D(uShadowMap, vec3(coord.xy + vec2(-0.5, -0.5) * uShadowTexel, depth)).r +
+                shadow2D(uShadowMap, vec3(coord.xy + vec2(0.5, -0.5) * uShadowTexel, depth)).r +
+                shadow2D(uShadowMap, vec3(coord.xy + vec2(-0.5, 0.5) * uShadowTexel, depth)).r +
+                shadow2D(uShadowMap, vec3(coord.xy + vec2(0.5, 0.5) * uShadowTexel, depth)).r;
+    float shade = 1.0 - lit * 0.25;
+
+    // Fade out towards the edge of the shadow map and with distance, so the
+    // shadowed region has no visible border.
+    shade *= 1.0 - smoothstep(0.40, 0.49, edge);
+    shade *= 1.0 - smoothstep(uShadowFade.x, uShadowFade.y, -eyePosition.z);
+    return shade;
+}
 
 varying vec3 vEyePosition;
 varying vec3 vNormal;
@@ -165,6 +203,21 @@ void main()
 
     colour.rgb = clamp(colour.rgb + specular, 0.0, 1.0);
 
+    if (uShadow != 0)
+    {
+        bool covered;
+        float shade = Shade(vEyePosition, covered);
+        if (uShadowDebug != 0)
+        {
+            if (covered)
+                colour.rgb *= mix(vec3(0.75, 1.0, 0.75), vec3(1.0, 0.1, 0.1), shade);
+        }
+        else
+        {
+            colour.rgb *= mix(vec3(1.0), uShadowColour, shade);
+        }
+    }
+
     if (uFog != 0)
     {
         float visibility = clamp((gl_Fog.end - gl_FogFragCoord) * gl_Fog.scale, 0.0, 1.0);
@@ -180,6 +233,10 @@ struct Program
     bool tried = false;
     GLuint id = 0;
     GLint textured = -1, lit = -1, lightMask = -1, fog = -1, cel = -1, perVertex = -1, splitX = -1;
+    GLint shadow = -1, shadowDebug = -1, shadowMap = -1, eyeToShadow = -1, shadowBounds = -1,
+          shadowColour = -1, shadowFade = -1, shadowTexel = -1;
+    unsigned shadowGeneration = ~0u;   // receiver parameters last uploaded
+    bool shadowOn = false;
 };
 
 Program s_program;
@@ -259,9 +316,19 @@ const Program& GetProgram()
     s_program.cel = glGetUniformLocation(program, "uCel");
     s_program.perVertex = glGetUniformLocation(program, "uPerVertex");
     s_program.splitX = glGetUniformLocation(program, "uSplitX");
+    s_program.shadow = glGetUniformLocation(program, "uShadow");
+    s_program.shadowDebug = glGetUniformLocation(program, "uShadowDebug");
+    s_program.shadowMap = glGetUniformLocation(program, "uShadowMap");
+    s_program.eyeToShadow = glGetUniformLocation(program, "uEyeToShadow");
+    s_program.shadowBounds = glGetUniformLocation(program, "uShadowBounds");
+    s_program.shadowColour = glGetUniformLocation(program, "uShadowColour");
+    s_program.shadowFade = glGetUniformLocation(program, "uShadowFade");
+    s_program.shadowTexel = glGetUniformLocation(program, "uShadowTexel");
 
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "uTexture"), 0);
+    // Samplers of different types may not share a unit, even unused.
+    glUniform1i(s_program.shadowMap, 7);
 
     SDL_Log("Modern renderer: per-pixel lighting enabled");
     return s_program;
@@ -364,11 +431,43 @@ void pglApplyShader(bool textured, bool lit)
     glUniform1i(program.fog, glIsEnabled(GL_FOG) ? 1 : 0);
     glUniform1i(program.cel, CelState() ? 1 : 0);
     glUniform1i(program.perVertex, LightingModeState() == 3 ? 0 : LightingModeState());
+    if (s_program.shadowOn)
+    {
+        // Off until a draw asks for it; see pglSetShadowReceiving.
+        glUniform1i(program.shadow, 0);
+        s_program.shadowOn = false;
+    }
     if (LightingModeState() == 2)
     {
         GLint viewport[4] = { 0, 0, 0, 0 };
         glGetIntegerv(GL_VIEWPORT, viewport);
         glUniform1f(program.splitX, viewport[0] + viewport[2] * 0.5f);
+    }
+}
+
+void pglSetShadowReceiving(bool receive)
+{
+    if (!s_programBound || s_program.id == 0)
+        return;
+
+    const pglShadowReceiver* receiver = receive ? pglGetShadowReceiver() : NULL;
+    if (receiver != NULL && s_program.shadowGeneration != receiver->generation)
+    {
+        s_program.shadowGeneration = receiver->generation;
+        glUniform1i(s_program.shadowMap, receiver->textureUnit);
+        glUniform1i(s_program.shadowDebug, receiver->debug ? 1 : 0);
+        glUniformMatrix4fv(s_program.eyeToShadow, 1, GL_FALSE, receiver->eyeToShadow);
+        glUniform4fv(s_program.shadowBounds, 1, receiver->bounds);
+        glUniform3fv(s_program.shadowColour, 1, receiver->colour);
+        glUniform2f(s_program.shadowFade, receiver->fadeStart, receiver->fadeEnd);
+        glUniform1f(s_program.shadowTexel, receiver->texel);
+    }
+
+    const bool on = receiver != NULL;
+    if (on != s_program.shadowOn)
+    {
+        glUniform1i(s_program.shadow, on ? 1 : 0);
+        s_program.shadowOn = on;
     }
 }
 

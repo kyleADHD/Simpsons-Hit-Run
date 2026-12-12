@@ -100,6 +100,10 @@ public:
         return env.lit && opaque && !env.alphaTest;
     }
 
+    // Real-time shadows come from the same meshes that get outlines: lit,
+    // opaque characters, cars and props. The prelit world only receives.
+    bool CastsShadow() const { return WantsOutline(); }
+
 private:
 
     pglContext* context;

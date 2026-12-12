@@ -25,6 +25,10 @@ void pglToggleModernRendering();
 // or if the program could not be built.
 void pglApplyShader(bool textured, bool lit);
 
+// Whether the draw that follows, with the lighting program bound, reads the
+// real-time shadow map (see glshadow.hpp). Binding a material turns it off.
+void pglSetShadowReceiving(bool receive);
+
 // Tells the lighting program that a GL light was switched on or off. Call it
 // alongside glEnable/glDisable(GL_LIGHTn).
 void pglSetLightEnabled(int index, bool enabled);

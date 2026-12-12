@@ -6,6 +6,7 @@
 #include <pddi/gl/glcon.hpp>
 #include <pddi/gl/gldisplay.hpp>
 #include <pddi/gl/glshader.hpp>
+#include <pddi/gl/glshadow.hpp>
 #include <pddi/base/debug.hpp>
 #include <SDL2/SDL.h>
 
@@ -443,6 +444,15 @@ void pglDisplay::SwapBuffers(void)
         pglTogglePostProcessing();
     }
     postKeyWasDown = postKeyDown;
+
+    // F6 switches real-time shadows.
+    static bool shadowKeyWasDown = false;
+    const bool shadowKeyDown = ( ::GetAsyncKeyState( VK_F6 ) & 0x8000 ) != 0;
+    if( shadowKeyDown && !shadowKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglToggleShadows();
+    }
+    shadowKeyWasDown = shadowKeyDown;
 #endif
     SDL_GL_SwapWindow(win);
     reset = false;

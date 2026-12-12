@@ -9,6 +9,7 @@
 #include <pddi/gl/gltex.hpp>
 #include <pddi/gl/glmat.hpp>
 #include <pddi/gl/glshader.hpp>
+#include <pddi/gl/glshadow.hpp>
 
 #include <pddi/base/debug.hpp>
 #include <math.h>
@@ -103,6 +104,7 @@ pglContext::~pglContext()
 void pglContext::BeginFrame()
 {
     pddiBaseContext::BeginFrame();
+    pglShadowBeginFrame();
 
     const int requestedInterval = display->GetForceVSync() ? 1 : 0;
     if (requestedInterval != swapInterval || display->HasReset())
@@ -145,6 +147,20 @@ void pglContext::EndFrame()
 void pglContext::PostProcessScene()
 {
     pglPostProcessScene(display->GetWidth(), display->GetHeight());
+}
+
+float pglContext::GetRealtimeShadowDistance()
+{
+    return pglRealtimeShadowDistance();
+}
+
+void pglContext::SetViewMatrix(const pddiMatrix* worldToCamera)
+{
+    // Same handedness flip as LoadHardwareMatrix, giving OpenGL eye space.
+    pddiMatrix view = *worldToCamera;
+    for (int row = 0; row < 4; ++row)
+        view.m[row][2] = -view.m[row][2];
+    pglShadowSetView(reinterpret_cast<const float*>(&view));
 }
 
 // buffer clearing
@@ -590,6 +606,15 @@ void pglPrimBuffer::SetIndices(unsigned short* i, int count)
     valid = false;
 }
 
+void pglPrimBuffer::AddToShadowBatch(const float* modelView) const
+{
+    const bool indexed = indexCount && indices;
+    // Indices may reach any allocated vertex; unindexed draws use the
+    // vertices written so far, as Display() does.
+    pglAddShadowCaster(modelView, coord, indexed ? (int)allocated : (int)total, indexed ? indices : NULL,
+                       indexed ? (int)indexCount : 0, primType == PDDI_PRIM_TRISTRIP);
+}
+
 void pglPrimBuffer::Display(void)
 {
     MICROPROFILE_SCOPEI("PDDI", "pglPrimBuffer::Display", MP_RED);
@@ -698,6 +723,39 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
     ADD_STAT(PDDI_STAT_MATERIAL_OPS, !material->IsCurrent());
     material->SetMaterial();
     pglPrimBuffer* primBuffer = (pglPrimBuffer*)buffer;
+    pglMat* glMaterial = dynamic_cast<pglMat*>(material);
+
+    // Real-time shadows: mark the caster's pixels while it is drawn, then
+    // draw it again into the sun's shadow map.
+    bool castsShadow = false;
+    if (glMaterial != NULL && glMaterial->CastsShadow() && primBuffer->CanCastShadow() &&
+        state.viewState->projectionMode == PDDI_PROJECTION_PERSPECTIVE)
+    {
+        // The brightest directional light stands in for the sun.
+        const float* sun = NULL;
+        float sunDirection[3];
+        float brightest = 0.0f;
+        for (int i = 0; i < PDDI_MAX_LIGHTS; ++i)
+        {
+            const pddiLight& light = state.lightingState->light[i];
+            if (light.enabled && light.type == PDDI_LIGHT_DIRECTIONAL && light.intensity > brightest)
+            {
+                brightest = light.intensity;
+                sunDirection[0] = light.worldDirection.x;
+                sunDirection[1] = light.worldDirection.y;
+                sunDirection[2] = light.worldDirection.z;
+                sun = sunDirection;
+            }
+        }
+        castsShadow = pglBeginShadowCaster(sun);
+    }
+
+    // Everything else drawn with a perspective camera receives shadows.
+    // Casters do not: last frame's map would shadow them with their own
+    // slightly older shape.
+    const bool receivesShadow = !castsShadow && glMaterial != NULL && !glMaterial->CastsShadow() &&
+                                state.viewState->projectionMode == PDDI_PROJECTION_PERSPECTIVE;
+    pglSetShadowReceiving(receivesShadow);
 
     GLint program = 0;
     if (pglClassicSplit())
@@ -730,12 +788,23 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
         primBuffer->Display();
     }
 
+    if (receivesShadow)
+        pglSetShadowReceiving(false);
+
     // Cartoon outline: draw the mesh again as an inflated back-face hull.
-    pglMat* glMaterial = dynamic_cast<pglMat*>(material);
     if (glMaterial != NULL && glMaterial->WantsOutline() && primBuffer->CanOutline() && pglBeginOutline())
     {
         primBuffer->Display();
         pglEndOutline();
+    }
+
+    if (castsShadow)
+    {
+        // The same matrix LoadHardwareMatrix gave OpenGL for this draw.
+        pddiMatrix modelView = *state.matrixStack[PDDI_MATRIX_MODELVIEW]->Top();
+        for (int row = 0; row < 4; ++row)
+            modelView.m[row][2] = -modelView.m[row][2];
+        primBuffer->AddToShadowBatch(reinterpret_cast<const float*>(&modelView));
     }
 }
 
