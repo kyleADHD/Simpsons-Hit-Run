@@ -31,6 +31,7 @@
 #include <main/win32platform.h>
 #include <main/singletons.h>
 #include <main/commandlineoptions.h>
+#include <main/settingsfile.h>
 #include <memory/memoryutilities.h>
 #include <memory/srrmemory.h>
 
@@ -79,6 +80,9 @@ static void LogOutputFunction(void* userdata, int category, SDL_LogPriority prio
 //=============================================================================
 int main( int argc, char *argv[] )
 {
+    // srr2.ini first: anything below may read an SRR2_ setting.
+    LoadSettingsFile();
+
     //
     // Pick out and store command line settings.
     //
@@ -99,6 +103,7 @@ int main( int argc, char *argv[] )
 
     SDL_Init( SDL_INIT_EVENTS | SDL_INIT_VIDEO );
     SDL_LogSetOutputFunction( LogOutputFunction, NULL );
+    LogSettingsFile();
 
     //
     // Have to get FTech setup first so that we can use all the memory services.

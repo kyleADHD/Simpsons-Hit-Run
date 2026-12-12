@@ -21,7 +21,7 @@ $env:SRR2_TEXTURE_UPSCALE = '2'
 
 Use a fresh PowerShell session to run with native textures. Windows saves use the files `Save1` through `Save4` in the game directory.
 
-These environment variables also change the Windows build. Set them before launching `SRR2.exe`, as above.
+These settings change the Windows build. Put them in `srr2.ini` next to `SRR2.exe`, one `name = value` per line with or without the `SRR2_` prefix (for example `shadows = 0`). The game creates the file with every setting commented out the first time it runs, and logs any name it does not recognise. The same names also work as environment variables set before launching `SRR2.exe`, as above, and those win over the file. The game's own options stay in `simpsons.ini`.
 
 | Variable | Effect |
 | --- | --- |

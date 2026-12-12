@@ -2542,6 +2542,9 @@
     <ClCompile Include="..\game\main\framepacer.cpp">
       <Filter>Source Files\main</Filter>
     </ClCompile>
+    <ClCompile Include="..\game\main\settingsfile.cpp">
+      <Filter>Source Files\main</Filter>
+    </ClCompile>
     <ClCompile Include="..\game\main\game.cpp">
       <Filter>Source Files\main</Filter>
     </ClCompile>

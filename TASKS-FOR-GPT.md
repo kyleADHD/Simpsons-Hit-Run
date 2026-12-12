@@ -16,9 +16,8 @@ Update `.github/workflows/build.yml` so it runs on push and pull_request, and bu
 Remove the tracked `*.vcxproj.user` files and add them to `.gitignore`. Add a `.gitattributes` with `* text=auto` and `*.vcxproj* eol=crlf`. Investigate moving `deps/lib/SDL2.lib` and `z.lib` to vcpkg ports.
 **Done when** `git status` is clean after a build.
 
-## 4. Settings menu entries for new options
-Settings currently live only in environment variables: `SRR2_FPS_LIMIT`, `SRR2_FONT_UPSCALE`, `SRR2_PROMPTS`, `SRR2_GAMEPAD_BACKEND` (see the README). Persist them in `simpsons.ini` through a `GameConfigHandler`, like `win32platform.cpp` does for display. Environment variables should still override the ini.
-**Done when** each setting survives a restart.
+## 4. Settings menu entries for new options — persistence done by Claude
+Every `SRR2_` setting can now be set in `srr2.ini` next to `SRR2.exe` (`src/game/main/settingsfile.cpp`); environment variables still win. Don't add a second store in `simpsons.ini`. What's left, if wanted, is an in-game options menu that writes `srr2.ini`.
 
 ## 5. Atomic save writes
 Write `Save1`–`Save4` to a temporary file, then replace the slot (roadmap item 5 in PROJECT_NOTES.md). Test that an interrupted write leaves the old save intact.
