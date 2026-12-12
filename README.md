@@ -57,6 +57,26 @@ The game can draw higher-resolution copies of its textures in place of the origi
 2. Make a larger copy of each texture you want to change, for example with an image upscaler or by repainting it. Keep the aspect ratio; the size does not need to be a power of two.
 3. Save it under `texturepack\` in the game directory with the same name. Either keep the archive folder (`texturepack\l1z1\Simpson_house_A1.png`), which applies to that archive only, or put it directly in `texturepack\` (`texturepack\Simpson_house_A1.png`) to apply it wherever a texture of that name loads. The archive folder wins if both exist.
 
+#### Making a whole pack with Real-ESRGAN
+
+`tools\texturepack` builds a pack of every texture in the game at four times its size, using [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN/releases) on any Vulkan graphics card. It needs Python 3 with Pillow and NumPy (`pip install pillow numpy`). The pack itself is never committed, because it is the game's artwork, but one command rebuilds it in a few minutes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\texturepack\build_pack.ps1 -Game <game folder>
+```
+
+The first run downloads Real-ESRGAN (about 45 MB, checked against a known checksum) into `%LOCALAPPDATA%\SRR2-texturepack`. Later runs reuse it and only upscale textures that are missing from the pack. The two steps it runs can also be used on their own:
+
+```powershell
+python tools\texturepack\extract_textures.py <game folder>\art texture-originals
+```
+
+```powershell
+python tools\texturepack\make_pack.py texture-originals <game folder>\texturepack --upscaler <unzipped folder>\realesrgan-ncnn-vulkan.exe
+```
+
+`extract_textures.py` reads the `.p3d` files directly, so you don't need to play through the game, and writes the same layout as `SRR2_TEXTURE_DUMP`. `make_pack.py` upscales with the `realesr-animevideov3-x4` model, which keeps flat cartoon colours clean without wiping out grain such as grass. Repeating textures are padded with their opposite edges first, so they still tile without seams. Cut-out textures, such as leaves and fences, keep smooth alpha edges without dark fringes. Results are capped at 1024 pixels on the longest side (`--max-size`). The opening area then uses about 500 MB of video memory. The script skips textures it has already finished, so it can be stopped and restarted.
+
 Replacements are read as each area loads, so new files take effect the next time the area that uses them loads. Characters are mostly coloured from a small palette texture (`char_swatches_lit`), so packs change them little. Keep texture packs and dumps out of commits: they are game artwork.
 
 Gamepads read through SDL keep the button layout DirectInput reported for Xbox-style controllers, so bindings saved in `simpsons.ini` still apply.
