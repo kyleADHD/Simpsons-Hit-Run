@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <direct.h>
 #include <sys/stat.h>
+#include <io.h>
 
 #ifndef MAX_PATH
 #define MAX_PATH 260
@@ -212,6 +213,159 @@ void DumpTexture(pglTexture& texture, const char* archive, const char* stem)
     free(pixels);
 }
 
+//-----------------------------------------------------------------------------
+// Decoding ahead
+//-----------------------------------------------------------------------------
+// The textures of an archive load one after another, and decoding their pack
+// images one at a time roughly doubles a level's load time. When the first
+// texture of an archive asks for its pack image, every image in that
+// archive's pack folder starts decoding on worker threads; each request then
+// takes its image from there, waiting for it or decoding it itself if no
+// worker has started on it yet.
+//
+// Workers use only malloc and SDL threads: the game's operator new uses
+// fixed-size heaps that are not meant for other threads.
+const int kJobPending = 0;
+const int kJobWorking = 1;
+const int kJobDone = 2;
+const int kMaxDecodedKilobytes = 384 * 1024;
+const int kMaxWorkers = 6;
+const int kMinJobsForWorkers = 8;
+
+struct DecodeJob
+{
+    char path[MAX_PATH];
+    unsigned char* pixels;
+    int width, height;
+    SDL_atomic_t state;
+};
+
+struct DecodeBatch
+{
+    char archive[128];
+    DecodeJob* jobs;
+    int count;
+    SDL_atomic_t next;
+    SDL_atomic_t decodedKilobytes;   // decoded but not yet taken
+    SDL_Thread* workers[kMaxWorkers];
+    int workerCount;
+};
+
+DecodeBatch s_batch = {};
+
+int Kilobytes(int width, int height)
+{
+    return static_cast<int>((static_cast<long long>(width) * height * 4 + 1023) / 1024);
+}
+
+void Decode(DecodeJob& job)
+{
+    job.pixels = ReadPng(job.path, job.width, job.height);
+    if (job.pixels)
+        SDL_AtomicAdd(&s_batch.decodedKilobytes, Kilobytes(job.width, job.height));
+    SDL_AtomicSet(&job.state, kJobDone);
+}
+
+int SDLCALL DecodeWorker(void*)
+{
+    for (;;)
+    {
+        // Stay within the memory budget; the loading thread decodes for
+        // itself whatever it needs in the meantime.
+        while (SDL_AtomicGet(&s_batch.decodedKilobytes) > kMaxDecodedKilobytes &&
+               SDL_AtomicGet(&s_batch.next) < s_batch.count)
+            SDL_Delay(1);
+        const int index = SDL_AtomicAdd(&s_batch.next, 1);
+        if (index >= s_batch.count)
+            return 0;
+        DecodeJob& job = s_batch.jobs[index];
+        if (SDL_AtomicCAS(&job.state, kJobPending, kJobWorking))
+            Decode(job);
+    }
+}
+
+void FinishBatch()
+{
+    SDL_AtomicSet(&s_batch.next, s_batch.count);
+    for (int i = 0; i < s_batch.workerCount; ++i)
+        SDL_WaitThread(s_batch.workers[i], nullptr);
+    for (int i = 0; i < s_batch.count; ++i)
+        free(s_batch.jobs[i].pixels);
+    free(s_batch.jobs);
+    s_batch = DecodeBatch {};
+}
+
+void StartBatch(const char* root, const char* archive)
+{
+    FinishBatch();
+    SDL_strlcpy(s_batch.archive, archive, sizeof(s_batch.archive));
+
+    char pattern[MAX_PATH];
+    SDL_snprintf(pattern, sizeof(pattern), "%s\\%s\\*.png", root, archive);
+    int capacity = 0;
+    _finddata64i32_t found;
+    intptr_t search = _findfirst64i32(pattern, &found);
+    if (search == -1)
+        return;
+    do
+    {
+        if (found.attrib & _A_SUBDIR)
+            continue;
+        if (s_batch.count == capacity)
+        {
+            capacity = capacity ? capacity * 2 : 64;
+            auto* grown = static_cast<DecodeJob*>(realloc(s_batch.jobs, sizeof(DecodeJob) * capacity));
+            if (!grown)
+                break;
+            s_batch.jobs = grown;
+        }
+        DecodeJob& job = s_batch.jobs[s_batch.count++];
+        SDL_snprintf(job.path, sizeof(job.path), "%s\\%s\\%s", root, archive, found.name);
+        job.pixels = nullptr;
+        job.width = job.height = 0;
+        SDL_AtomicSet(&job.state, kJobPending);
+    } while (_findnext64i32(search, &found) == 0);
+    _findclose(search);
+
+    if (s_batch.count < kMinJobsForWorkers)
+        return;
+    int workers = SDL_GetCPUCount() - 1;
+    workers = workers < 1 ? 1 : (workers > kMaxWorkers ? kMaxWorkers : workers);
+    for (int i = 0; i < workers; ++i)
+    {
+        SDL_Thread* thread = SDL_CreateThread(DecodeWorker, "texture pack", nullptr);
+        if (!thread)
+            break;
+        s_batch.workers[s_batch.workerCount++] = thread;
+    }
+}
+
+// Reads a pack image, from the decoded batch when it is part of it.
+unsigned char* ReadPackImage(const char* root, const char* archive, const char* path, int& width, int& height)
+{
+    if (_stricmp(s_batch.archive, archive) != 0)
+        StartBatch(root, archive);
+
+    for (int i = 0; i < s_batch.count; ++i)
+    {
+        DecodeJob& job = s_batch.jobs[i];
+        if (_stricmp(job.path, path) != 0)
+            continue;
+        if (SDL_AtomicCAS(&job.state, kJobPending, kJobWorking))
+            Decode(job);
+        while (SDL_AtomicGet(&job.state) != kJobDone)
+            SDL_Delay(0);
+        unsigned char* pixels = job.pixels;
+        job.pixels = nullptr;
+        if (pixels)
+            SDL_AtomicAdd(&s_batch.decodedKilobytes, -Kilobytes(job.width, job.height));
+        width = job.width;
+        height = job.height;
+        return pixels;
+    }
+    return ReadPng(path, width, height);
+}
+
 // Finds the pack image for a texture: in its archive's folder first, then at
 // the top of the pack.
 bool FindPackImage(const char* root, const char* archive, const char* stem, char* path, size_t size)
@@ -244,7 +398,7 @@ void ApplyTexturePack(pglTexture& texture, const char* name, const char* archive
         return;
 
     int width = 0, height = 0;
-    unsigned char* pixels = ReadPng(path, width, height);
+    unsigned char* pixels = ReadPackImage(root, archive, path, width, height);
     if (!pixels)
         return;
 
@@ -273,7 +427,7 @@ unsigned char* LoadTexturePackImage(const char* name, const char* archivePath, i
     if (!FindPackImage(root, archive, stem, path, sizeof(path)))
         return nullptr;
 
-    unsigned char* pixels = ReadPng(path, width, height);
+    unsigned char* pixels = ReadPackImage(root, archive, path, width, height);
     if (pixels)
         SDL_Log("Texture pack: %s (%dx%d)", path, width, height);
     return pixels;
