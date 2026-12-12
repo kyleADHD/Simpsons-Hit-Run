@@ -127,6 +127,7 @@ const char* const s_fragmentSource = R"GLSL(
 uniform sampler2D uTexture;
 uniform int uTextured;
 uniform int uFog;
+uniform float uAlphaCutoff;        // >= 0: alpha-tested, drawn with alpha to coverage
 
 uniform int uShadow;               // receive real-time shadows
 uniform int uShadowDebug;
@@ -201,6 +202,12 @@ void main()
     if (uTextured != 0)
         colour *= texture2D(uTexture, vUV);
 
+    // Alpha to coverage: rescale alpha around the cut-off so it goes from 0
+    // to 1 across about one pixel. Inside the shape stays solid and the edge
+    // is smoothed by multisampling instead of being cut on or off.
+    if (uAlphaCutoff >= 0.0)
+        colour.a = clamp((colour.a - uAlphaCutoff) / max(fwidth(colour.a), 0.0001) + 0.5, 0.0, 1.0);
+
     colour.rgb = clamp(colour.rgb + specular, 0.0, 1.0);
 
     if (uShadow != 0)
@@ -233,6 +240,7 @@ struct Program
     bool tried = false;
     GLuint id = 0;
     GLint textured = -1, lit = -1, lightMask = -1, fog = -1, cel = -1, perVertex = -1, splitX = -1;
+    GLint alphaCutoff = -1;
     GLint shadow = -1, shadowDebug = -1, shadowMap = -1, eyeToShadow = -1, shadowBounds = -1,
           shadowColour = -1, shadowFade = -1, shadowTexel = -1;
     unsigned shadowGeneration = ~0u;   // receiver parameters last uploaded
@@ -246,6 +254,7 @@ Program s_program;
 // from materials, sometimes after one is bound, so the mask is pushed to the
 // program whenever it changes.
 int s_enabledLights = 0;
+float s_alphaCutoff = -1.0f;
 bool s_boundLit = false;
 bool s_programBound = false;
 
@@ -324,6 +333,7 @@ const Program& GetProgram()
     s_program.shadowColour = glGetUniformLocation(program, "uShadowColour");
     s_program.shadowFade = glGetUniformLocation(program, "uShadowFade");
     s_program.shadowTexel = glGetUniformLocation(program, "uShadowTexel");
+    s_program.alphaCutoff = glGetUniformLocation(program, "uAlphaCutoff");
 
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "uTexture"), 0);
@@ -431,6 +441,7 @@ void pglApplyShader(bool textured, bool lit)
     glUniform1i(program.fog, glIsEnabled(GL_FOG) ? 1 : 0);
     glUniform1i(program.cel, CelState() ? 1 : 0);
     glUniform1i(program.perVertex, LightingModeState() == 3 ? 0 : LightingModeState());
+    glUniform1f(program.alphaCutoff, s_alphaCutoff);
     if (s_program.shadowOn)
     {
         // Off until a draw asks for it; see pglSetShadowReceiving.
@@ -443,6 +454,35 @@ void pglApplyShader(bool textured, bool lit)
         glGetIntegerv(GL_VIEWPORT, viewport);
         glUniform1f(program.splitX, viewport[0] + viewport[2] * 0.5f);
     }
+}
+
+bool pglSetAlphaTest(bool enabled, float cutoff)
+{
+    // Needs the modern shader and a multisampled back buffer.
+    static const bool multisampled = [] {
+        GLint buffers = 0;
+        glGetIntegerv(GL_SAMPLE_BUFFERS, &buffers);
+        const char* setting = SDL_getenv("SRR2_ALPHA_COVERAGE");
+        const bool allowed = setting == NULL || (SDL_strcmp(setting, "0") != 0 && SDL_strcasecmp(setting, "off") != 0);
+        if (buffers > 0 && allowed)
+            SDL_Log("Alpha to coverage: enabled for cut-out textures");
+        return buffers > 0 && allowed;
+    }();
+
+    const bool coverage = enabled && multisampled && pglModernRendering() && GetProgram().id != 0;
+    if (coverage)
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    else
+        glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+
+    const float value = coverage ? cutoff : -1.0f;
+    if (value != s_alphaCutoff)
+    {
+        s_alphaCutoff = value;
+        if (s_programBound && s_program.id != 0)
+            glUniform1f(s_program.alphaCutoff, value);
+    }
+    return coverage;
 }
 
 void pglSetShadowReceiving(bool receive)

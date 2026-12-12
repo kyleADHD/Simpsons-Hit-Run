@@ -33,6 +33,12 @@ void pglSetShadowReceiving(bool receive);
 // alongside glEnable/glDisable(GL_LIGHTn).
 void pglSetLightEnabled(int index, bool enabled);
 
+// Called for each material pass. When an alpha-tested pass (keep alpha above
+// cutoff) can use alpha to coverage, turns it on and returns true; the caller
+// then leaves the fixed-function alpha test off. Otherwise turns it off and
+// returns false. SRR2_ALPHA_COVERAGE=0 keeps the plain alpha test.
+bool pglSetAlphaTest(bool enabled, float cutoff);
+
 // Cel shading: lit surfaces take two flat tones instead of a smooth
 // gradient. On by default on the modern path; SRR2_CEL=0 turns it off and
 // F9 switches it in game.

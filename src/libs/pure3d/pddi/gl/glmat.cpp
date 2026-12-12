@@ -315,7 +315,14 @@ void pglMat::SetDevPass(unsigned pass)
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     }
 
-    if(texEnv[i].alphaTest)
+    // Cut-outs that keep alpha above a value and are not blended (leaves,
+    // fences, grilles) get smooth multisampled edges from alpha to coverage.
+    const bool keepsAbove = texEnv[i].alphaCompareMode == PDDI_COMPARE_GREATER ||
+                            texEnv[i].alphaCompareMode == PDDI_COMPARE_GREATEREQUAL;
+    const bool coverage = pglSetAlphaTest(texEnv[i].alphaTest && keepsAbove &&
+                                          texEnv[i].alphaBlendMode == PDDI_BLEND_NONE,
+                                          texEnv[i].alphaRef);
+    if(texEnv[i].alphaTest && !coverage)
     {
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(alphaCompareTable[texEnv[i].alphaCompareMode],texEnv[i].alphaRef);
