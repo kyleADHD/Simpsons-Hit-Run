@@ -54,6 +54,12 @@ public:
 
     tShader* GetShader(void);
 
+#ifdef RAD_WIN32
+    // Draws a texture pack image (bottom row first, RGBA) in place of a sprite
+    // that was loaded as tiles, by cutting it into matching larger tiles.
+    void ApplyReplacement(const unsigned char* rgba, int replacementWidth, int replacementHeight);
+#endif
+
 protected:
     ~tSprite();
 

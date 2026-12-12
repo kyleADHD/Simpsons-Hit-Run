@@ -6,8 +6,9 @@ src/libs/pure3d/p3d/texture.cpp):
     <out>\\<archive>\\<texture>.png
 
 where <archive> is the .p3d file name without its extension and <texture> is
-the texture name with any image extension removed. Only the top mip level of
-2D textures is written. Needs Pillow for the DXT-compressed images.
+the texture or sprite name with any image extension removed. Only the top mip
+level of 2D textures is written. Sprites (menu, loading screen and HUD art)
+are stored as tiles; they are written whole. Needs Pillow for the DXT-compressed images.
 
     python -I extract_textures.py <game folder>\\art <out folder>
 """
@@ -23,6 +24,8 @@ P3D_SIGNATURE = 0xFF443350
 TEXTURE = 0x00019000
 IMAGE = 0x00019001
 IMAGE_DATA = 0x00019002
+SPRITE = 0x00019005
+SPRITE_LIST = "sprites.txt"
 
 # tImageHandler::Format
 IMG_RAW, IMG_PNG, IMG_TGA, IMG_BMP = 0, 1, 2, 3
@@ -82,30 +85,70 @@ def decode_image(fmt, payload, width, height):
     raise ValueError(f"image format {fmt}")
 
 
+def read_image(data, ds, cs, ce):
+    """Decodes an image chunk given its data start and children range."""
+    ir = Reader(data, ds)
+    ir.pstring()
+    ir.u32()  # version
+    width, height = ir.u32(), ir.u32()
+    ir.u32(); ir.u32(); ir.u32()  # bpp, palettized, alpha
+    fmt = ir.u32()
+    for did, dds, dde, dcs, dce in chunks(data, cs, ce):
+        if did == IMAGE_DATA:
+            size = struct.unpack_from("<I", data, dds)[0]
+            return decode_image(fmt, data[dds + 4:dds + 4 + size], width, height)
+    return None
+
+
 def read_texture(data, start, end):
     """Returns (name, usage, top mip image) for a texture chunk."""
     r = Reader(data, start)
     name = r.pstring()
     r.u32()  # version
-    width, height = r.u32(), r.u32()
+    r.u32(); r.u32()  # width, height
     r.u32(); r.u32(); r.u32(); r.u32()  # bpp, alpha depth, mip count, type
     usage = r.u32()
     for cid, ds, de, cs, ce in chunks(data, end, end_of_chunk(data, start)):
-        if cid != IMAGE:
-            continue
-        ir = Reader(data, ds)
-        ir.pstring()
-        ir.u32()  # version
-        iw, ih = ir.u32(), ir.u32()
-        ir.u32(); ir.u32(); ir.u32()  # bpp, palettized, alpha
-        fmt = ir.u32()
-        for did, dds, dde, dcs, dce in chunks(data, cs, ce):
-            if did == IMAGE_DATA:
-                size = struct.unpack_from("<I", data, dds)[0]
-                payload = data[dds + 4:dds + 4 + size]
-                return name, usage, decode_image(fmt, payload, iw, ih)
-        break
+        if cid == IMAGE:
+            return name, usage, read_image(data, ds, cs, ce)
     return name, usage, None
+
+
+def read_sprite(data, start, end):
+    """Returns (name, image) for a sprite chunk, its tiles put back together.
+
+    Sprites are stored as tiles of at most 256 pixels that each overlap their
+    neighbours by blitBorder pixels. The tiles are laid out as tSprite's tile
+    constructor (src/libs/pure3d/p3d/sprite.cpp) lays them out.
+    """
+    r = Reader(data, start)
+    name = r.pstring()
+    r.u32(); r.u32()  # native screen size
+    r.pstring()  # shader
+    width, height, count, border = r.u32(), r.u32(), r.u32(), r.u32()
+    tiles = [read_image(data, ds, cs, ce)
+             for cid, ds, de, cs, ce in chunks(data, end, end_of_chunk(data, start)) if cid == IMAGE]
+    tiles = [tile for tile in tiles if tile is not None]
+    if not tiles or width == 0 or height == 0:
+        return name, None
+    if len(tiles) == 1 and tiles[0].size == (width, height):
+        return name, tiles[0]
+    canvas = Image.new("RGBA", (width, height))
+    index = 0
+    y = -border
+    while y < height - 1 and index < len(tiles):
+        x = -border
+        tile_height = 0
+        while x < width - 1 and index < len(tiles):
+            tile = tiles[index]
+            tile_height = tile.height
+            # Paste only the tile's inside, so overlapping borders agree.
+            inside = tile.crop((border, border, tile.width - border, tile.height - border))
+            canvas.paste(inside, (x + border, y + border))
+            index += 1
+            x += tile.width - 2 * border
+        y += tile_height - 2 * border
+    return name, canvas
 
 
 _ends = {}
@@ -118,8 +161,8 @@ def end_of_chunk(data, data_start):
 def walk(data, start, end, found):
     for cid, ds, de, cs, ce in chunks(data, start, end):
         _ends[ds] = ce
-        if cid == TEXTURE:
-            found.append((ds, de))
+        if cid in (TEXTURE, SPRITE):
+            found.append((cid, ds, de))
         else:
             walk(data, cs, ce, found)
 
@@ -127,6 +170,7 @@ def walk(data, start, end, found):
 def extract(art_root, out_root):
     written = skipped = failed = 0
     seen = set()
+    sprites = []
     for folder, _, files in os.walk(art_root):
         for filename in sorted(files):
             if not filename.lower().endswith(".p3d"):
@@ -141,9 +185,13 @@ def extract(art_root, out_root):
             found = []
             header_size = struct.unpack_from("<I", data, 4)[0]
             walk(data, header_size, len(data), found)
-            for ds, de in found:
+            for cid, ds, de in found:
                 try:
-                    name, usage, image = read_texture(data, ds, de)
+                    if cid == SPRITE:
+                        name, image = read_sprite(data, ds, de)
+                        usage = PDDI_USAGE_STATIC
+                    else:
+                        name, usage, image = read_texture(data, ds, de)
                 except Exception as error:  # noqa: BLE001 - report and carry on
                     print(f"{path}: {error}", file=sys.stderr)
                     failed += 1
@@ -158,7 +206,12 @@ def extract(art_root, out_root):
                 target_dir = os.path.join(out_root, archive)
                 os.makedirs(target_dir, exist_ok=True)
                 image.save(os.path.join(target_dir, file_stem(name) + ".png"))
+                if cid == SPRITE:
+                    sprites.append(f"{archive}/{file_stem(name)}.png")
                 written += 1
+    # make_pack.py treats these as screen art rather than repeating surfaces.
+    with open(os.path.join(out_root, SPRITE_LIST), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(sprites) + "\n")
     print(f"wrote {written} textures, skipped {skipped}, failed {failed}")
 
 

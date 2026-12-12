@@ -14,6 +14,11 @@
 #include <constants/chunkids.hpp>
 #include <p3d/shader.hpp>
 #include <p3d/targa.hpp>
+#ifdef RAD_WIN32
+#include <pddi/gl/gltex.hpp>
+#include <cstdlib>
+#include <cstring>
+#endif
 
 static const int IMAGE_VERSION = 14000;
 static const int minSpriteSize = 32;
@@ -143,6 +148,63 @@ tSprite::tSprite(tTexture** images, int w, int h, int count, tShader* mat, int b
     SetColour(tColour(255,255,255));
 
 }
+
+#ifdef RAD_WIN32
+// Walks the tiles in the order the tile constructor laid them out. Each tile
+// texture covers the sprite pixels [x, x + tile width) x [y, y + tile height),
+// counted from the top left, where x and y start at -blitBorder.
+void tSprite::ApplyReplacement(const unsigned char* rgba, int replacementWidth, int replacementHeight)
+{
+    if (!rgba || width <= 0 || height <= 0 || replacementWidth <= 0 || replacementHeight <= 0)
+        return;
+
+    const float scaleW = float(replacementWidth) / float(width);
+    const float scaleH = float(replacementHeight) / float(height);
+    int index = 0;
+    int y = -blitBorder;
+    while (y < height - 1 && index < nPolys)
+    {
+        int x = -blitBorder;
+        int tileHeight = 0;
+        while (x < width - 1 && index < nPolys)
+        {
+            tTexture* tile = textures[index];
+            const int tileWidth = tile->GetWidth();
+            tileHeight = tile->GetHeight();
+            if (auto* glTile = dynamic_cast<pglTexture*>(tile->GetTexture()))
+            {
+                const int outWidth = static_cast<int>(tileWidth * scaleW + 0.5f);
+                const int outHeight = static_cast<int>(tileHeight * scaleH + 0.5f);
+                const int left = static_cast<int>(x * scaleW + (x < 0 ? -0.5f : 0.5f));
+                const int top = static_cast<int>(y * scaleH + (y < 0 ? -0.5f : 0.5f));
+                auto* pixels = static_cast<unsigned char*>(malloc(size_t(outWidth) * outHeight * 4));
+                if (pixels)
+                {
+                    // Both images are stored bottom row first; pixels past the
+                    // sprite's edge repeat its edge, as only the border sees them.
+                    for (int row = 0; row < outHeight; ++row)
+                    {
+                        int sourceRow = top + row;
+                        sourceRow = sourceRow < 0 ? 0 : (sourceRow >= replacementHeight ? replacementHeight - 1 : sourceRow);
+                        const unsigned char* source = rgba + size_t(replacementHeight - 1 - sourceRow) * replacementWidth * 4;
+                        unsigned char* dest = pixels + size_t(outHeight - 1 - row) * outWidth * 4;
+                        for (int column = 0; column < outWidth; ++column)
+                        {
+                            int sourceColumn = left + column;
+                            sourceColumn = sourceColumn < 0 ? 0 : (sourceColumn >= replacementWidth ? replacementWidth - 1 : sourceColumn);
+                            std::memcpy(dest + column * 4, source + sourceColumn * 4, 4);
+                        }
+                    }
+                    glTile->SetReplacement(outWidth, outHeight, pixels);
+                }
+            }
+            ++index;
+            x += tileWidth - (blitBorder << 1);
+        }
+        y += tileHeight - (blitBorder << 1);
+    }
+}
+#endif
 
 tSprite::~tSprite()
 {
@@ -639,6 +701,14 @@ tEntity* tSpriteLoader::LoadObject(tChunkFile* f, tEntityStore* store)
          tShader* mat = p3d::find<tShader>(store, shader);
          tSprite* sprite = new tSprite(images, imageWidth, imageHeight, imageCount, mat, 1, nativeX, nativeY, converter);
          sprite->SetName(name);
+#ifdef RAD_WIN32
+         int packWidth = 0, packHeight = 0;
+         if (unsigned char* pack = LoadTexturePackImage(name, f->GetFilename(), packWidth, packHeight))
+         {
+             sprite->ApplyReplacement(pack, packWidth, packHeight);
+             free(pack);
+         }
+#endif
 
          // don't delete the textures any more, cause we use them right off the bat.
          /*for (int i=0; i < imageCount; i++)

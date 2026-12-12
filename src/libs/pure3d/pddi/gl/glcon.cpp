@@ -217,6 +217,10 @@ void pglContext::SetupHardwareProjection(void)
                 glMatrixMode( GL_PROJECTION );
                 glLoadIdentity();
                 glFrustum(-halfX,halfX,-halfY,halfY,state.viewState->camera.nearPlane,state.viewState->camera.farPlane);
+                const pddiFloatRect& window = state.viewState->viewWindow;
+                if (window.left <= 0.001f && window.top <= 0.001f && window.right >= 0.999f && window.bottom >= 0.999f)
+                    pglSetSceneLens(state.viewState->camera.nearPlane, state.viewState->camera.farPlane,
+                                    halfX / state.viewState->camera.nearPlane, halfY / state.viewState->camera.nearPlane);
                 glViewport(int(state.viewState->viewWindow.left * display->GetWidth()), 
                               int((1.0f - state.viewState->viewWindow.bottom) * display->GetHeight() ),
                               int((state.viewState->viewWindow.right - state.viewState->viewWindow.left) * display->GetWidth()), 

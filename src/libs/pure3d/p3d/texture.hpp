@@ -90,5 +90,13 @@ protected:
     static rmt::Randomizer m_Random;
 };
 
+#ifdef RAD_WIN32
+// Reads the texture pack image for an image that is not loaded as a single
+// texture, such as a sprite, looked up as <pack>\<archive>\<name>.png and then
+// <pack>\<name>.png. Returns a malloc'd RGBA buffer, bottom row first, or null
+// when there is no pack or no image.
+unsigned char* LoadTexturePackImage(const char* name, const char* archivePath, int& width, int& height);
+#endif
+
 #endif //_TEXTURE_HPP
 

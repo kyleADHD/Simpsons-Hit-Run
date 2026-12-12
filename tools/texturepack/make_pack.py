@@ -14,10 +14,13 @@ Each texture is:
   * given colour under its fully transparent pixels, taken from the nearest
     visible ones, so dark fringes do not bleed in around cut-outs;
   * padded with its own opposite edges, because most game textures repeat
-    across surfaces and the network would otherwise put a seam at each edge;
+    across surfaces and the network would otherwise put a seam at each edge
+    (screen art listed in sprites.txt by extract_textures.py is padded by
+    repeating its edge pixels instead);
   * upscaled 4x by the network (colour only), then cropped back;
   * given an alpha channel upscaled with a smooth filter, when it had one;
-  * shrunk, if needed, so its longest side is at most --max-size.
+  * shrunk, if needed, so its longest side is at most --max-size
+    (--sprite-max-size for screen art, which can fill the whole screen).
 
 Textures of --min-size pixels or less are left out of the pack: at that size
 they are flat colours or gradients that gain nothing. Already finished
@@ -69,12 +72,12 @@ def padding_for(width, height):
     return max(4, min(32, max(width, height) // 8))
 
 
-def prepare(source, staged):
+def prepare(source, staged, repeating):
     image = Image.open(source).convert("RGBA")
     rgba = np.asarray(image)
     rgb = fill_transparent(rgba)
     pad = padding_for(image.width, image.height)
-    padded = np.pad(rgb, ((pad, pad), (pad, pad), (0, 0)), mode="wrap")
+    padded = np.pad(rgb, ((pad, pad), (pad, pad), (0, 0)), mode="wrap" if repeating else "edge")
     Image.fromarray(padded, "RGB").save(staged)
     return image
 
@@ -107,9 +110,17 @@ def main():
     parser.add_argument("--model", default="realesr-animevideov3-x4",
                         help="model name in the upscaler's models folder (default: %(default)s)")
     parser.add_argument("--max-size", type=int, default=1024, help="longest side of a pack texture (default: %(default)s)")
+    parser.add_argument("--sprite-max-size", type=int, default=2048,
+                        help="longest side of a pack image for screen art (default: %(default)s)")
     parser.add_argument("--min-size", type=int, default=8, help="leave out textures this small (default: %(default)s)")
     parser.add_argument("--batch", type=int, default=400, help="textures per upscaler run (default: %(default)s)")
     args = parser.parse_args()
+
+    sprites = set()
+    sprite_list = os.path.join(args.source, "sprites.txt")
+    if os.path.exists(sprite_list):
+        with open(sprite_list, encoding="utf-8") as fh:
+            sprites = {os.path.normcase(os.path.normpath(line.strip())) for line in fh if line.strip()}
 
     jobs = []
     for folder, _, files in os.walk(args.source):
@@ -123,7 +134,8 @@ def main():
             with Image.open(source) as probe:
                 if max(probe.size) <= args.min_size:
                     continue
-            jobs.append((source, target))
+            sprite = os.path.normcase(os.path.relpath(source, args.source)) in sprites
+            jobs.append((source, target, sprite))
 
     print(f"{len(jobs)} textures to upscale", flush=True)
     done = 0
@@ -136,18 +148,18 @@ def main():
             os.makedirs(staged_dir)
             os.makedirs(out_dir)
             images = []
-            for index, (source, _) in enumerate(batch):
-                images.append(prepare(source, os.path.join(staged_dir, f"{index:05d}.png")))
+            for index, (source, _, sprite) in enumerate(batch):
+                images.append(prepare(source, os.path.join(staged_dir, f"{index:05d}.png"), not sprite))
             subprocess.run([args.upscaler, "-i", staged_dir, "-o", out_dir, "-n", args.model,
                             "-s", str(SCALE), "-f", "png"],
                            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            cwd=os.path.dirname(os.path.abspath(args.upscaler)))
-            for index, ((source, target), image) in enumerate(zip(batch, images)):
+            for index, ((source, target, sprite), image) in enumerate(zip(batch, images)):
                 result = os.path.join(out_dir, f"{index:05d}.png")
                 if not os.path.exists(result):
                     print(f"no output for {source}", file=sys.stderr)
                     continue
-                finish(image, result, target, args.max_size)
+                finish(image, result, target, args.sprite_max_size if sprite else args.max_size)
                 done += 1
         finally:
             shutil.rmtree(work, ignore_errors=True)

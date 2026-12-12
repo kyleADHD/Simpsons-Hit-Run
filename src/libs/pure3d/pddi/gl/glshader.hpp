@@ -67,6 +67,13 @@ void pglTogglePostProcessing();
 // Needs framebuffer objects (OpenGL 3.0); does nothing without them.
 void pglPostProcessScene(int width, int height);
 
+// Records the lens of a full screen perspective camera. The last one set
+// before the screen effects run is the one ambient occlusion reads the depth
+// buffer with; frames without one (split screen) get no occlusion.
+// SRR2_AO sets its strength: 0 or off, on (0.85), a number from 0 to 1, or
+// debug to show the occlusion alone.
+void pglSetSceneLens(float nearPlane, float farPlane, float tanHalfX, float tanHalfY);
+
 // Largest anisotropic filtering level the driver supports, or 0 if none.
 float pglMaxAnisotropy();
 

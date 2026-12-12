@@ -712,11 +712,89 @@ void main()
 }
 )GLSL";
 
+// Ambient occlusion, drawn at half resolution from the depth buffer: corners,
+// creases and the ground under things get darker the more nearby surfaces
+// hide them (after McGuire et al., "Scalable Ambient Obscurance", 2012).
+// Writes the occlusion (1 = open) and the eye-space depth over the far plane.
+const char* const s_aoFragmentSource = R"GLSL(
+#version 120
+uniform sampler2D uDepth;
+uniform vec4 uLens;       // near, far, tan(half fov x), tan(half fov y)
+uniform vec2 uDepthTexel; // 1 / full screen size
+varying vec2 vUV;
+
+const int kSamples = 12;
+const float kRadius = 0.7;    // metres
+const float kIntensity = 0.8;
+
+float EyeDepth(vec2 uv)
+{
+    float z = texture2D(uDepth, uv).r * 2.0 - 1.0;
+    return 2.0 * uLens.x * uLens.y / (uLens.y + uLens.x - z * (uLens.y - uLens.x));
+}
+
+vec3 EyePosition(vec2 uv)
+{
+    float depth = EyeDepth(uv);
+    return vec3((uv * 2.0 - 1.0) * uLens.zw * depth, depth);
+}
+
+void main()
+{
+    if (texture2D(uDepth, vUV).r >= 0.99999)
+    {
+        gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0);
+        return;
+    }
+    vec3 position = EyePosition(vUV);
+
+    // Surface direction from the neighbours on whichever side is closer in
+    // depth, so edges of objects do not get a normal half way to the background.
+    vec2 stepX = vec2(uDepthTexel.x * 2.0, 0.0);
+    vec2 stepY = vec2(0.0, uDepthTexel.y * 2.0);
+    vec3 right = EyePosition(vUV + stepX) - position;
+    vec3 left = position - EyePosition(vUV - stepX);
+    vec3 up = EyePosition(vUV + stepY) - position;
+    vec3 down = position - EyePosition(vUV - stepY);
+    vec3 dx = abs(right.z) < abs(left.z) ? right : left;
+    vec3 dy = abs(up.z) < abs(down.z) ? up : down;
+    vec3 normal = normalize(cross(dx, dy));
+    if (dot(normal, position) > 0.0)
+        normal = -normal;
+
+    // Sample a disc a fixed size in the world, turned by one of 16 angles in
+    // a 4x4 pattern; the 4x4 blur in the final pass averages them all.
+    vec2 discRadius = min(vec2(kRadius) / (2.0 * uLens.zw * position.z), vec2(0.08));
+    vec2 cell = mod(floor(gl_FragCoord.xy), 4.0);
+    float turn = 6.2831853 * (mod(cell.x * 5.0 + cell.y * 3.0, 4.0) * 4.0 + cell.y) / 16.0;
+    // Farther surfaces need more bias: their reconstructed normals are rougher.
+    float bias = 0.02 + 0.006 * position.z;
+    float sum = 0.0;
+    for (int i = 0; i < kSamples; ++i)
+    {
+        float t = (float(i) + 0.5) / float(kSamples);
+        float angle = float(i) * 2.3999632 + turn;
+        vec3 v = EyePosition(vUV + vec2(cos(angle), sin(angle)) * discRadius * sqrt(t)) - position;
+        float vv = dot(v, v);
+        float f = max(kRadius * kRadius - vv, 0.0);
+        sum += f * f * f * max((dot(v, normal) - bias) / (0.01 + vv), 0.0);
+    }
+    float r2 = kRadius * kRadius;
+    float occlusion = max(0.0, 1.0 - sum * kIntensity * 5.0 / (r2 * r2 * r2 * float(kSamples)));
+    gl_FragColor = vec4(occlusion, position.z / uLens.y, 0.0, 1.0);
+}
+)GLSL";
+
 const char* const s_postFragmentSource = R"GLSL(
 #version 120
 uniform sampler2D uScene;
-uniform vec2 uTexel;     // 1 / screen size
-uniform float uSplitX;   // fragments left of this x are left untouched
+uniform sampler2D uOcclusion;
+uniform sampler2D uDepth;
+uniform vec4 uLens;         // as for the occlusion pass
+uniform vec2 uTexel;        // 1 / screen size
+uniform vec2 uOcclusionTexel;
+uniform float uOcclusionStrength; // 0 turns it off; below 0 shows it alone
+uniform float uSplitX;      // fragments left of this x are left untouched
 varying vec2 vUV;
 
 const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
@@ -726,12 +804,41 @@ vec3 Fetch(vec2 offset)
     return texture2D(uScene, vUV + offset * uTexel).rgb;
 }
 
+// Averages the half resolution occlusion over 4x4 texels, leaving out texels
+// at a different depth, so it stays inside the object it belongs to.
+float Occlusion()
+{
+    float depth = texture2D(uDepth, vUV).r;
+    if (depth >= 0.99999)
+        return 1.0;
+    float z = depth * 2.0 - 1.0;
+    float eyeDepth = 2.0 * uLens.x * uLens.y / (uLens.y + uLens.x - z * (uLens.y - uLens.x)) / uLens.y;
+    float total = 0.0;
+    float weights = 0.0;
+    for (int y = 0; y < 4; ++y)
+    {
+        for (int x = 0; x < 4; ++x)
+        {
+            vec2 sample = texture2D(uOcclusion, vUV + (vec2(x, y) - 1.5) * uOcclusionTexel).rg;
+            float weight = max(0.0, 1.0 - abs(sample.g - eyeDepth) * 40.0 / max(eyeDepth, 1e-4));
+            total += sample.r * weight;
+            weights += weight;
+        }
+    }
+    return weights > 0.0 ? total / weights : 1.0;
+}
+
 void main()
 {
     vec3 centre = Fetch(vec2(0.0));
     if (gl_FragCoord.x < uSplitX)
     {
         gl_FragColor = vec4(centre, 1.0);
+        return;
+    }
+    if (uOcclusionStrength < 0.0)
+    {
+        gl_FragColor = vec4(vec3(Occlusion()), 1.0);
         return;
     }
 
@@ -746,6 +853,9 @@ void main()
     vec3 amount = sqrt(clamp(min(lowest, 1.0 - highest) / max(highest, vec3(1e-4)), 0.0, 1.0));
     vec3 weight = amount * -0.14;
     vec3 colour = clamp((centre + (north + south + east + west) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+
+    if (uOcclusionStrength > 0.0)
+        colour *= mix(1.0, Occlusion(), uOcclusionStrength);
 
     // Glow: blurred copies of the frame from three mipmap levels, keeping
     // only what is bright.
@@ -775,6 +885,14 @@ struct PostProgram
     bool tried = false;
     GLuint id = 0;
     GLint texel = -1, splitX = -1;
+    GLint lens = -1, occlusionTexel = -1, occlusionStrength = -1;
+};
+
+struct AOProgram
+{
+    bool tried = false;
+    GLuint id = 0;
+    GLint lens = -1, depthTexel = -1;
 };
 
 struct PostTarget
@@ -785,8 +903,217 @@ struct PostTarget
     bool failed = false;
 };
 
+// The depth buffer copied out of the (multisampled) back buffer, and the
+// half resolution occlusion drawn from it.
+struct AOTarget
+{
+    GLuint depthFramebuffer = 0, depthTexture = 0;
+    GLuint framebuffer = 0, texture = 0;
+    int width = 0, height = 0;
+    bool failed = false;
+};
+
+// The lens of the last full screen perspective camera this frame.
+struct SceneLens
+{
+    float nearPlane = 0.0f, farPlane = 0.0f, tanX = 0.0f, tanY = 0.0f;
+    bool valid = false;
+};
+
 PostProgram s_post;
 PostTarget s_postTarget;
+AOProgram s_ao;
+AOTarget s_aoTarget;
+SceneLens s_lens;
+
+float& OcclusionStrengthState()
+{
+    static float strength = [] {
+        const char* setting = SDL_getenv("SRR2_AO");
+        if (setting == NULL || *setting == '\0')
+            return 0.85f;
+        if (SDL_strcmp(setting, "0") == 0 || SDL_strcasecmp(setting, "off") == 0)
+            return 0.0f;
+        if (SDL_strcasecmp(setting, "on") == 0)
+            return 0.85f;
+        if (SDL_strcasecmp(setting, "debug") == 0)
+            return -1.0f;
+        const float value = static_cast<float>(SDL_atof(setting));
+        return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+    }();
+    return strength;
+}
+
+GLuint LinkProgram(const char* const* vertexSource, const char* const* fragmentSource, const char* what)
+{
+    GLuint vertex = CompileStage(GL_VERTEX_SHADER, vertexSource, 1);
+    GLuint fragment = CompileStage(GL_FRAGMENT_SHADER, fragmentSource, 1);
+    if (vertex == 0 || fragment == 0)
+        return 0;
+
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vertex);
+    glAttachShader(program, fragment);
+    glLinkProgram(program);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+
+    GLint ok = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (ok != GL_TRUE)
+    {
+        char log[2048] = "";
+        glGetProgramInfoLog(program, sizeof(log), NULL, log);
+        SDL_Log("%s: program failed to link: %s", what, log);
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+const AOProgram& GetAOProgram()
+{
+    if (s_ao.tried)
+        return s_ao;
+    s_ao.tried = true;
+
+    GLuint program = LinkProgram(&s_postVertexSource, &s_aoFragmentSource, "Ambient occlusion");
+    if (program == 0)
+        return s_ao;
+
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "uDepth"), 0);
+    glUseProgram(previous);
+
+    s_ao.id = program;
+    s_ao.lens = glGetUniformLocation(program, "uLens");
+    s_ao.depthTexel = glGetUniformLocation(program, "uDepthTexel");
+    SDL_Log("Ambient occlusion: enabled (strength %.2f)", OcclusionStrengthState());
+    return s_ao;
+}
+
+void ReleaseAOTarget()
+{
+    if (s_aoTarget.depthFramebuffer)
+        glDeleteFramebuffers(1, &s_aoTarget.depthFramebuffer);
+    if (s_aoTarget.framebuffer)
+        glDeleteFramebuffers(1, &s_aoTarget.framebuffer);
+    if (s_aoTarget.depthTexture)
+        glDeleteTextures(1, &s_aoTarget.depthTexture);
+    if (s_aoTarget.texture)
+        glDeleteTextures(1, &s_aoTarget.texture);
+    s_aoTarget.depthFramebuffer = s_aoTarget.framebuffer = 0;
+    s_aoTarget.depthTexture = s_aoTarget.texture = 0;
+    s_aoTarget.width = s_aoTarget.height = 0;
+}
+
+void SetPlainTextureParameters(GLint filter)
+{
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+bool PrepareAOTarget(int width, int height)
+{
+    if (s_aoTarget.depthTexture && s_aoTarget.width == width && s_aoTarget.height == height)
+        return true;
+    ReleaseAOTarget();
+
+    // Same format as the back buffer's depth (24 bit depth, 8 bit stencil),
+    // which lets the driver copy it without converting.
+    glGenTextures(1, &s_aoTarget.depthTexture);
+    glBindTexture(GL_TEXTURE_2D, s_aoTarget.depthTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0,
+                 GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+    SetPlainTextureParameters(GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+
+    glGenFramebuffers(1, &s_aoTarget.depthFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_aoTarget.depthFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s_aoTarget.depthTexture, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+
+    const int halfWidth = (width + 1) / 2;
+    const int halfHeight = (height + 1) / 2;
+    glGenTextures(1, &s_aoTarget.texture);
+    glBindTexture(GL_TEXTURE_2D, s_aoTarget.texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, halfWidth, halfHeight, 0, GL_RG, GL_FLOAT, NULL);
+    SetPlainTextureParameters(GL_NEAREST);
+
+    glGenFramebuffers(1, &s_aoTarget.framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_aoTarget.framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_aoTarget.texture, 0);
+    if (status == GL_FRAMEBUFFER_COMPLETE)
+        status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        SDL_Log("Ambient occlusion: framebuffer incomplete (0x%x); turning it off", status);
+        ReleaseAOTarget();
+        return false;
+    }
+    s_aoTarget.width = width;
+    s_aoTarget.height = height;
+    return true;
+}
+
+// Copies the depth buffer and draws the half resolution occlusion. Leaves
+// the depth texture on unit 2 and the occlusion on unit 1 for the final pass.
+// Called with the attributes and the program already saved by the caller.
+bool DrawOcclusion(int width, int height)
+{
+    if (s_aoTarget.failed || OcclusionStrengthState() == 0.0f || !s_lens.valid)
+        return false;
+    const AOProgram& program = GetAOProgram();
+    if (program.id == 0 || !PrepareAOTarget(width, height))
+    {
+        s_aoTarget.failed = true;
+        return false;
+    }
+
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_aoTarget.depthFramebuffer);
+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    if (glGetError() != GL_NO_ERROR)
+    {
+        SDL_Log("Ambient occlusion: could not copy the depth buffer; turning it off");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        s_aoTarget.failed = true;
+        return false;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, s_aoTarget.framebuffer);
+    glViewport(0, 0, (width + 1) / 2, (height + 1) / 2);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_aoTarget.depthTexture);
+    glUseProgram(program.id);
+    glUniform4f(program.lens, s_lens.nearPlane, s_lens.farPlane, s_lens.tanX, s_lens.tanY);
+    glUniform2f(program.depthTexel, 1.0f / width, 1.0f / height);
+    glBegin(GL_TRIANGLE_STRIP);
+    glVertex2f(-1.0f, -1.0f);
+    glVertex2f(1.0f, -1.0f);
+    glVertex2f(-1.0f, 1.0f);
+    glVertex2f(1.0f, 1.0f);
+    glEnd();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, s_aoTarget.texture);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, s_aoTarget.depthTexture);
+    glActiveTexture(GL_TEXTURE0);
+    return true;
+}
 
 // 0 off, 1 on, 2 split screen (untouched on the left half).
 int& PostModeState()
@@ -813,38 +1140,24 @@ const PostProgram& GetPostProgram()
     if (glCreateShader == NULL)
         return s_post;
 
-    GLuint vertex = CompileStage(GL_VERTEX_SHADER, &s_postVertexSource, 1);
-    GLuint fragment = CompileStage(GL_FRAGMENT_SHADER, &s_postFragmentSource, 1);
-    if (vertex == 0 || fragment == 0)
+    GLuint program = LinkProgram(&s_postVertexSource, &s_postFragmentSource, "Screen effects");
+    if (program == 0)
         return s_post;
-
-    GLuint program = glCreateProgram();
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
-    glLinkProgram(program);
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-
-    GLint ok = GL_FALSE;
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (ok != GL_TRUE)
-    {
-        char log[2048] = "";
-        glGetProgramInfoLog(program, sizeof(log), NULL, log);
-        SDL_Log("Screen effects: program failed to link: %s", log);
-        glDeleteProgram(program);
-        return s_post;
-    }
 
     GLint previous = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "uScene"), 0);
+    glUniform1i(glGetUniformLocation(program, "uOcclusion"), 1);
+    glUniform1i(glGetUniformLocation(program, "uDepth"), 2);
     glUseProgram(previous);
 
     s_post.id = program;
     s_post.texel = glGetUniformLocation(program, "uTexel");
     s_post.splitX = glGetUniformLocation(program, "uSplitX");
+    s_post.lens = glGetUniformLocation(program, "uLens");
+    s_post.occlusionTexel = glGetUniformLocation(program, "uOcclusionTexel");
+    s_post.occlusionStrength = glGetUniformLocation(program, "uOcclusionStrength");
     SDL_Log("Screen effects: enabled");
     return s_post;
 }
@@ -970,6 +1283,19 @@ void pglPostProcessScene(int width, int height)
         return;
     }
 
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_ALPHA_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_FOG);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    const bool occlusion = DrawOcclusion(width, height);
+    s_lens.valid = false;
+
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, s_postTarget.texture);
     glGenerateMipmap(GL_TEXTURE_2D);
 
@@ -989,6 +1315,9 @@ void pglPostProcessScene(int width, int height)
     glUseProgram(program.id);
     glUniform2f(program.texel, 1.0f / width, 1.0f / height);
     glUniform1f(program.splitX, PostModeState() == 2 ? width * 0.5f : -1.0f);
+    glUniform1f(program.occlusionStrength, occlusion ? OcclusionStrengthState() : 0.0f);
+    glUniform4f(program.lens, s_lens.nearPlane, s_lens.farPlane, s_lens.tanX, s_lens.tanY);
+    glUniform2f(program.occlusionTexel, 1.0f / ((width + 1) / 2), 1.0f / ((height + 1) / 2));
 
     glBegin(GL_TRIANGLE_STRIP);
     glVertex2f(-1.0f, -1.0f);
@@ -997,6 +1326,20 @@ void pglPostProcessScene(int width, int height)
     glVertex2f(1.0f, 1.0f);
     glEnd();
 
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
     glUseProgram(savedProgram);
     glPopAttrib();
+}
+
+void pglSetSceneLens(float nearPlane, float farPlane, float tanHalfX, float tanHalfY)
+{
+    s_lens.nearPlane = nearPlane;
+    s_lens.farPlane = farPlane;
+    s_lens.tanX = tanHalfX;
+    s_lens.tanY = tanHalfY;
+    s_lens.valid = nearPlane > 0.0f && farPlane > nearPlane && tanHalfX > 0.0f && tanHalfY > 0.0f;
 }

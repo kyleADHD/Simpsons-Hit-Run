@@ -212,6 +212,17 @@ void DumpTexture(pglTexture& texture, const char* archive, const char* stem)
     free(pixels);
 }
 
+// Finds the pack image for a texture: in its archive's folder first, then at
+// the top of the pack.
+bool FindPackImage(const char* root, const char* archive, const char* stem, char* path, size_t size)
+{
+    SDL_snprintf(path, size, "%s\\%s\\%s.png", root, archive, stem);
+    if (FileExists(path))
+        return true;
+    SDL_snprintf(path, size, "%s\\%s.png", root, stem);
+    return FileExists(path);
+}
+
 void ApplyTexturePack(pglTexture& texture, const char* name, const char* archivePath)
 {
     const char* root = TexturePackRoot();
@@ -229,13 +240,8 @@ void ApplyTexturePack(pglTexture& texture, const char* name, const char* archive
         return;
 
     char path[MAX_PATH];
-    SDL_snprintf(path, sizeof(path), "%s\\%s\\%s.png", root, archive, stem);
-    if (!FileExists(path))
-    {
-        SDL_snprintf(path, sizeof(path), "%s\\%s.png", root, stem);
-        if (!FileExists(path))
-            return;
-    }
+    if (!FindPackImage(root, archive, stem, path, sizeof(path)))
+        return;
 
     int width = 0, height = 0;
     unsigned char* pixels = ReadPng(path, width, height);
@@ -253,6 +259,24 @@ void ApplyTexturePack(pglTexture& texture, const char* name, const char* archive
     else
         SDL_Log("Texture pack: %s is too large for this graphics card (%dx%d)", path, width, height);
 }
+}
+
+unsigned char* LoadTexturePackImage(const char* name, const char* archivePath, int& width, int& height)
+{
+    const char* root = TexturePackRoot();
+    if (!root)
+        return nullptr;
+
+    char archive[128], stem[128], path[MAX_PATH];
+    ArchiveStem(archivePath, archive, sizeof(archive));
+    TextureFileStem(name, stem, sizeof(stem));
+    if (!FindPackImage(root, archive, stem, path, sizeof(path)))
+        return nullptr;
+
+    unsigned char* pixels = ReadPng(path, width, height);
+    if (pixels)
+        SDL_Log("Texture pack: %s (%dx%d)", path, width, height);
+    return pixels;
 }
 #endif
 
