@@ -21,6 +21,7 @@
 //===========================================================================
 #include <presentation/gui/guiscreen.h>
 #include <strings/unicodeString.h>
+#include <pddi/gl/glshader.hpp>
 
 //===========================================================================
 // Forward References
@@ -53,12 +54,15 @@ private:
     void RefreshDisplaySelections();
     void FinishPreview( bool keep );
     void UpdatePreviewLabel();
+    int CurrentGraphicsPreset() const;
+    void ApplyGraphicsPreset( int preset );
+    void SaveGraphicsSettings();
 
 private:
     enum eMenuItem
     {
         MENU_ITEM_RESOLUTION,
-        MENU_ITEM_COLOUR_DEPTH,
+        MENU_ITEM_GRAPHICS,   // was colour depth; the menu data still names it ColourDepth
         MENU_ITEM_DISPLAY_MODE,
         MENU_ITEM_GAMMA,
         MENU_ITEM_APPLY_CHANGES,
@@ -76,6 +80,9 @@ private:
     int m_previousResolution = 0;
     int m_previousBpp = 32;
     int m_previousMode = 0;
+    bool m_changedGraphics = false;
+    // Renderer options as they were when the screen opened, for "Custom".
+    pglGraphicsSettings m_customGraphics;
 };
 
 #endif // GUISCREENDISPLAY_H

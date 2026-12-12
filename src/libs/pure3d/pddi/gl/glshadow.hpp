@@ -21,6 +21,7 @@
 
 bool pglShadowsEnabled();
 void pglToggleShadows();
+void pglSetShadowsEnabled(bool enabled);
 
 // Distance from the camera within which shadows are drawn at full
 // strength, or 0 when they are off or unavailable.

@@ -555,6 +555,11 @@ float pglRealtimeShadowDistance()
     return Active() ? kFadeStart : 0.0f;
 }
 
+void pglSetShadowsEnabled(bool enabled)
+{
+    EnabledState() = enabled;
+}
+
 void pglToggleShadows()
 {
     EnabledState() = !EnabledState();

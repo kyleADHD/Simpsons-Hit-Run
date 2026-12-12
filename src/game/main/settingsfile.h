@@ -10,9 +10,9 @@
 //              A variable already set in the environment wins over the
 //              file, so a one-off launch can still override it.
 //
-//              The game's own settings stay in simpsons.ini; this file is
-//              never written by the game except to create a commented
-//              template the first time, when it is missing.
+//              The game's own settings stay in simpsons.ini. The game writes
+//              this file only to create a commented template when it is
+//              missing, and to save options changed in its menus.
 //=============================================================================
 
 #ifndef SETTINGSFILE_H
@@ -24,5 +24,10 @@ void LoadSettingsFile();
 
 // Logs what LoadSettingsFile() did. Call once logging is set up.
 void LogSettingsFile();
+
+// Sets name (without the SRR2_ prefix) to value in srr2.ini, replacing the
+// line that sets it, or its commented example, and keeping every other line.
+// Takes effect at the next start unless the caller also applies it.
+bool SaveSetting(const char* name, const char* value);
 
 #endif // SETTINGSFILE_H

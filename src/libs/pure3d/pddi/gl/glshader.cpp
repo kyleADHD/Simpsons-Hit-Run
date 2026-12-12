@@ -1343,3 +1343,32 @@ void pglSetSceneLens(float nearPlane, float farPlane, float tanHalfX, float tanH
     s_lens.tanY = tanHalfY;
     s_lens.valid = nearPlane > 0.0f && farPlane > nearPlane && tanHalfX > 0.0f && tanHalfY > 0.0f;
 }
+
+pglGraphicsSettings pglGetGraphicsSettings()
+{
+    pglGraphicsSettings settings;
+    settings.modern = ModernState();
+    settings.outlines = OutlineState();
+    settings.cel = CelState();
+    settings.screenEffects = PostModeState() != 0;
+    settings.shadows = pglShadowsEnabled();
+    settings.occlusion = OcclusionStrengthState() < 0.0f ? 1.0f : OcclusionStrengthState();
+    return settings;
+}
+
+void pglSetGraphicsSettings(const pglGraphicsSettings& settings)
+{
+    ModernState() = settings.modern;
+    OutlineState() = settings.outlines;
+    CelState() = settings.cel;
+    // Keep split screen comparisons if they are already on.
+    if (!settings.screenEffects)
+        PostModeState() = 0;
+    else if (PostModeState() == 0)
+        PostModeState() = 1;
+    pglSetShadowsEnabled(settings.shadows);
+    OcclusionStrengthState() = settings.occlusion < 0.0f ? 0.0f : (settings.occlusion > 1.0f ? 1.0f : settings.occlusion);
+    SDL_Log("Graphics: renderer %s, outlines %s, cel %s, screen effects %s, shadows %s, occlusion %.2f",
+            settings.modern ? "modern" : "classic", settings.outlines ? "on" : "off", settings.cel ? "on" : "off",
+            settings.screenEffects ? "on" : "off", settings.shadows ? "on" : "off", OcclusionStrengthState());
+}

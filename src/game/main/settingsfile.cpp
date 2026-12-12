@@ -190,6 +190,104 @@ void LoadSettingsFile()
     fclose(file);
 }
 
+namespace
+{
+// Whether a line sets the given setting, as "name = value" or, when
+// commented is true, as the template's "; name = value".
+bool LineSets(const char* line, const char* name, bool commented)
+{
+    while (*line == ' ' || *line == '\t')
+        ++line;
+    if (commented)
+    {
+        if (*line != ';' && *line != '#')
+            return false;
+        ++line;
+        while (*line == ' ' || *line == '\t')
+            ++line;
+    }
+    if (SDL_strncasecmp(line, "SRR2_", 5) == 0)
+        line += 5;
+    const size_t length = strlen(name);
+    if (SDL_strncasecmp(line, name, length) != 0)
+        return false;
+    line += length;
+    while (*line == ' ' || *line == '\t')
+        ++line;
+    return *line == '=';
+}
+}
+
+bool SaveSetting(const char* name, const char* value)
+{
+    if (!FindSetting(name) || !s_result.path[0])
+        return false;
+
+    // Read the whole file, so the other lines and comments stay as they are.
+    char* contents = NULL;
+    size_t size = 0;
+    FILE* file = NULL;
+    if (fopen_s(&file, s_result.path, "rb") == 0 && file != NULL)
+    {
+        fseek(file, 0, SEEK_END);
+        const long length = ftell(file);
+        fseek(file, 0, SEEK_SET);
+        if (length > 0)
+        {
+            contents = static_cast<char*>(malloc(static_cast<size_t>(length) + 1));
+            if (contents)
+                size = fread(contents, 1, static_cast<size_t>(length), file);
+        }
+        fclose(file);
+    }
+    if (contents)
+        contents[size] = '\0';
+
+    // The line to replace: one that sets it, or else its commented example.
+    const char* replaceStart = NULL;
+    const char* replaceEnd = NULL;
+    for (int pass = 0; pass < 2 && replaceStart == NULL && contents; ++pass)
+    {
+        for (const char* line = contents; *line; )
+        {
+            const char* end = strchr(line, '\n');
+            end = end ? end + 1 : line + strlen(line);
+            if (LineSets(line, name, pass == 1))
+            {
+                replaceStart = line;
+                replaceEnd = end;
+                break;
+            }
+            line = end;
+        }
+    }
+
+    if (fopen_s(&file, s_result.path, "wb") != 0 || file == NULL)
+    {
+        free(contents);
+        return false;
+    }
+    if (replaceStart)
+    {
+        fwrite(contents, 1, static_cast<size_t>(replaceStart - contents), file);
+        fprintf(file, "%s = %s\n", name, value);
+        fputs(replaceEnd, file);
+    }
+    else
+    {
+        if (contents)
+        {
+            fputs(contents, file);
+            if (size > 0 && contents[size - 1] != '\n')
+                fputs("\n", file);
+        }
+        fprintf(file, "%s = %s\n", name, value);
+    }
+    fclose(file);
+    free(contents);
+    return true;
+}
+
 void LogSettingsFile()
 {
     if (s_result.created)

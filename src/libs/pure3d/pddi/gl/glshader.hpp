@@ -77,4 +77,18 @@ void pglSetSceneLens(float nearPlane, float farPlane, float tanHalfX, float tanH
 // Largest anisotropic filtering level the driver supports, or 0 if none.
 float pglMaxAnisotropy();
 
+// The renderer options the in-game graphics menu changes, all applied at
+// once and taking effect from the next frame.
+struct pglGraphicsSettings
+{
+    bool modern = true;        // SRR2_RENDERER (classic when false)
+    bool outlines = true;      // SRR2_OUTLINES
+    bool cel = true;           // SRR2_CEL
+    bool screenEffects = true; // SRR2_POST
+    bool shadows = true;       // SRR2_SHADOWS
+    float occlusion = 0.85f;   // SRR2_AO, 0 to 1
+};
+pglGraphicsSettings pglGetGraphicsSettings();
+void pglSetGraphicsSettings(const pglGraphicsSettings& settings);
+
 #endif // PGL_SHADER_HPP

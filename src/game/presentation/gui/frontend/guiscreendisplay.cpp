@@ -19,7 +19,9 @@
 #include <presentation/gui/guimenu.h>
 
 #include <data/config/gameconfigmanager.h>
+#include <main/settingsfile.h>
 #include <main/win32platform.h>
+#include <pddi/gl/glshadow.hpp>
 #include <memory/srrmemory.h>
 #include <render/RenderFlow/renderflow.h>
 
@@ -47,6 +49,56 @@ const char* DISPLAY_MENU_ITEMS[] =
 };
 
 const float SLIDER_ICON_SCALE = 0.5f;
+
+// The Graphics row's presets, from the original look to everything on.
+// "Custom" stands for whatever srr2.ini or the F-key toggles had set.
+enum eGraphicsPreset
+{
+    GRAPHICS_CLASSIC,
+    GRAPHICS_LOW,
+    GRAPHICS_MEDIUM,
+    GRAPHICS_HIGH,
+    GRAPHICS_CUSTOM,
+
+    NUM_GRAPHICS_PRESETS
+};
+
+const char* GRAPHICS_PRESET_NAMES[ NUM_GRAPHICS_PRESETS ] =
+{
+    "Classic", "Low", "Medium", "High", "Custom"
+};
+
+pglGraphicsSettings GraphicsPreset( int preset )
+{
+    pglGraphicsSettings settings;
+    switch( preset )
+    {
+        case GRAPHICS_CLASSIC:
+            settings.modern = false;
+            settings.outlines = settings.cel = settings.screenEffects = settings.shadows = false;
+            settings.occlusion = 0.0f;
+            break;
+        case GRAPHICS_LOW:
+            settings.screenEffects = settings.shadows = false;
+            settings.occlusion = 0.0f;
+            break;
+        case GRAPHICS_MEDIUM:
+            settings.occlusion = 0.0f;
+            break;
+        default:
+            break;
+    }
+    return settings;
+}
+
+bool SameGraphics( const pglGraphicsSettings& a, const pglGraphicsSettings& b )
+{
+    // In the classic renderer the other options have no effect.
+    if( !a.modern || !b.modern )
+        return a.modern == b.modern;
+    return a.outlines == b.outlines && a.cel == b.cel && a.screenEffects == b.screenEffects &&
+           a.shadows == b.shadows && (a.occlusion > 0.0f) == (b.occlusion > 0.0f);
+}
 constexpr Uint32 DISPLAY_PREVIEW_MS = 15000;
 
 //===========================================================================
@@ -100,6 +152,21 @@ MEMTRACK_PUSH_GROUP( "CGuiScreenDisplay" );
         {
             if( i == MENU_ITEM_DISPLAY_MODE && text->GetNumOfStrings() == 2 )
                 text->AddHardCodedString( "Borderless" );
+
+            // 16 and 32 bit colour made no difference on modern displays;
+            // the row now picks a graphics preset instead.
+            if( i == MENU_ITEM_GRAPHICS )
+            {
+                for( int value = 0; value < NUM_GRAPHICS_PRESETS; ++value )
+                {
+                    if( value < text->GetNumOfStrings() )
+                        text->SetString( value, GRAPHICS_PRESET_NAMES[ value ], 0u );
+                    else
+                        text->AddHardCodedString( GRAPHICS_PRESET_NAMES[ value ] );
+                }
+                if( Scrooby::Text* label = group->GetText( DISPLAY_MENU_ITEMS[ i ] ) )
+                    label->SetString( 0, "Graphics" );
+            }
 
             if( i == MENU_ITEM_RESOLUTION )
             {
@@ -255,6 +322,11 @@ void CGuiScreenDisplay::HandleMessage
 
                 switch( param1 )
                 {
+                    case MENU_ITEM_GRAPHICS:
+                    {
+                        ApplyGraphicsPreset( m_pMenu->GetSelectionValue( MENU_ITEM_GRAPHICS ) );
+                        break;
+                    }
                     case MENU_ITEM_GAMMA:
                     {
                         float gamma = 2 * currentItem->m_slider.m_value + 0.5f;
@@ -295,6 +367,7 @@ void CGuiScreenDisplay::HandleMessage
 void CGuiScreenDisplay::InitIntro()
 {
     m_applyText->SetString( 0, m_applyLabel );
+    m_customGraphics = pglGetGraphicsSettings();
     RefreshDisplaySelections();
 
     GuiMenuItem* menuItem = m_pMenu->GetMenuItem( MENU_ITEM_GAMMA );
@@ -337,6 +410,12 @@ void CGuiScreenDisplay::InitOutro()
     if( m_previewActive )
         FinishPreview( false );
 
+    if( m_changedGraphics )
+    {
+        SaveGraphicsSettings();
+        m_changedGraphics = false;
+    }
+
     // Save the config if we've changed the gamma settings
     if( m_changedGamma )
     {
@@ -366,7 +445,7 @@ void CGuiScreenDisplay::ApplySettings()
 {
     auto* platform = Win32Platform::GetInstance();
     const auto resolution = static_cast<Win32Platform::Resolution>( m_pMenu->GetSelectionValue( MENU_ITEM_RESOLUTION ) );
-    const int bpp = m_pMenu->GetSelectionValue( MENU_ITEM_COLOUR_DEPTH ) ? 32 : 16;
+    const int bpp = platform->GetBPP();
     const auto mode = static_cast<Win32Platform::DisplayMode>( m_pMenu->GetSelectionValue( MENU_ITEM_DISPLAY_MODE ) );
 
     if( resolution == platform->GetResolution() && bpp == platform->GetBPP() && mode == platform->GetDisplayMode() )
@@ -397,7 +476,7 @@ void CGuiScreenDisplay::RefreshDisplaySelections()
 {
     const auto* platform = Win32Platform::GetInstance();
     m_pMenu->SetSelectionValue( MENU_ITEM_RESOLUTION, platform->GetResolution() );
-    m_pMenu->SetSelectionValue( MENU_ITEM_COLOUR_DEPTH, platform->GetBPP() == 32 ? 1 : 0 );
+    m_pMenu->SetSelectionValue( MENU_ITEM_GRAPHICS, CurrentGraphicsPreset() );
     m_pMenu->SetSelectionValue( MENU_ITEM_DISPLAY_MODE, platform->GetDisplayMode() );
 }
 
@@ -431,4 +510,35 @@ void CGuiScreenDisplay::UpdatePreviewLabel()
         snprintf( label, sizeof( label ), "Keep changes (%us)", seconds );
         m_applyText->SetString( 0, label );
     }
+}
+
+int CGuiScreenDisplay::CurrentGraphicsPreset() const
+{
+    const pglGraphicsSettings current = pglGetGraphicsSettings();
+    for( int preset = GRAPHICS_CLASSIC; preset < GRAPHICS_CUSTOM; ++preset )
+    {
+        if( SameGraphics( current, GraphicsPreset( preset ) ) )
+            return preset;
+    }
+    return GRAPHICS_CUSTOM;
+}
+
+void CGuiScreenDisplay::ApplyGraphicsPreset( int preset )
+{
+    pglSetGraphicsSettings( preset == GRAPHICS_CUSTOM ? m_customGraphics : GraphicsPreset( preset ) );
+    m_changedGraphics = true;
+}
+
+// Writes the renderer options to srr2.ini, so they stay the same next time.
+void CGuiScreenDisplay::SaveGraphicsSettings()
+{
+    const pglGraphicsSettings settings = pglGetGraphicsSettings();
+    char occlusion[16];
+    snprintf( occlusion, sizeof( occlusion ), "%.2f", settings.occlusion );
+    SaveSetting( "RENDERER", settings.modern ? "modern" : "classic" );
+    SaveSetting( "OUTLINES", settings.outlines ? "1" : "0" );
+    SaveSetting( "CEL", settings.cel ? "1" : "0" );
+    SaveSetting( "POST", settings.screenEffects ? "1" : "0" );
+    SaveSetting( "SHADOWS", settings.shadows ? "1" : "0" );
+    SaveSetting( "AO", occlusion );
 }

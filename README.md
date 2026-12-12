@@ -23,6 +23,8 @@ Use a fresh PowerShell session to run with native textures. Windows saves use th
 
 These settings change the Windows build. Put them in `srr2.ini` next to `SRR2.exe`, one `name = value` per line with or without the `SRR2_` prefix (for example `shadows = 0`). The game creates the file with every setting commented out the first time it runs, and logs any name it does not recognise. The same names also work as environment variables set before launching `SRR2.exe`, as above, and those win over the file. The game's own options stay in `simpsons.ini`.
 
+In game, **Options → Display → Graphics** picks a preset and applies it at once: **Classic** (the original renderer), **Low** (modern renderer, outlines and cel shading), **Medium** (adds screen effects and real-time shadows) or **High** (adds ambient occlusion). **Custom** keeps whatever `srr2.ini` or the F-key toggles had set. Leaving the screen saves the choice to `srr2.ini`. This row replaced the old 16/32-bit colour depth setting, which made no difference on modern displays.
+
 | Variable | Effect |
 | --- | --- |
 | `SRR2_FPS_LIMIT` | Caps the frame rate, for example `60` or `144`. Accepts 10 to 1000. Unset means no cap. |
