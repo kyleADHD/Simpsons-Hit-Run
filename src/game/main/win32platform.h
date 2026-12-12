@@ -110,6 +110,9 @@ public:
     bool SetResolution( Resolution res, int bpp, DisplayMode mode );
 
     Resolution GetResolution() const;
+    // The resolution the game is actually drawn at: in borderless mode the
+    // desktop's, when it is one of the listed sizes, else GetResolution().
+    Resolution GetDisplayedResolution() const;
     int GetBPP() const;
     DisplayMode GetDisplayMode() const;
 

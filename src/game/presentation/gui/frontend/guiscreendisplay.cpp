@@ -448,7 +448,7 @@ void CGuiScreenDisplay::ApplySettings()
     const int bpp = platform->GetBPP();
     const auto mode = static_cast<Win32Platform::DisplayMode>( m_pMenu->GetSelectionValue( MENU_ITEM_DISPLAY_MODE ) );
 
-    if( resolution == platform->GetResolution() && bpp == platform->GetBPP() && mode == platform->GetDisplayMode() )
+    if( resolution == platform->GetDisplayedResolution() && bpp == platform->GetBPP() && mode == platform->GetDisplayMode() )
     {
         m_applyText->SetString( 0, m_applyLabel );
         GetGameConfigManager()->SaveConfigFile();
@@ -475,7 +475,7 @@ void CGuiScreenDisplay::ApplySettings()
 void CGuiScreenDisplay::RefreshDisplaySelections()
 {
     const auto* platform = Win32Platform::GetInstance();
-    m_pMenu->SetSelectionValue( MENU_ITEM_RESOLUTION, platform->GetResolution() );
+    m_pMenu->SetSelectionValue( MENU_ITEM_RESOLUTION, platform->GetDisplayedResolution() );
     m_pMenu->SetSelectionValue( MENU_ITEM_GRAPHICS, CurrentGraphicsPreset() );
     m_pMenu->SetSelectionValue( MENU_ITEM_DISPLAY_MODE, platform->GetDisplayMode() );
 }

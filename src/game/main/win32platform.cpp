@@ -1135,6 +1135,24 @@ void Win32Platform::LoadConfig( ConfigString& config )
 // Notes:
 //=============================================================================
 
+Win32Platform::Resolution Win32Platform::GetDisplayedResolution() const
+{
+    if( mDisplayMode != DisplayBorderless || mWnd == NULL )
+        return mResolution;
+    SDL_DisplayMode desktop;
+    const int display = SDL_GetWindowDisplayIndex( mWnd );
+    if( SDL_GetDesktopDisplayMode( display < 0 ? 0 : display, &desktop ) != 0 )
+        return mResolution;
+    for( int res = Res_640x480; res <= Res_7680x4320; ++res )
+    {
+        int width = 0, height = 0;
+        TranslateResolution( static_cast<Resolution>( res ), width, height );
+        if( width == desktop.w && height == desktop.h )
+            return static_cast<Resolution>( res );
+    }
+    return mResolution;
+}
+
 void Win32Platform::SaveConfig( ConfigString& config )
 {
     const char* display = "window";
