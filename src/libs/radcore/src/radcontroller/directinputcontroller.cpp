@@ -20,6 +20,7 @@
 // Include Files
 //============================================================================
 
+#include <stdint.h>
 #include "pch.hpp"
 
 #if defined(RAD_WIN32)
@@ -709,7 +710,7 @@ class radControllerInputPointDirectInput
                         {
                             IRadControllerInputPointCallback* pCallback = (IRadControllerInputPointCallback *) pIRwcw->GetWeakInterface( );
                             
-                            pCallback->OnControllerInputPointChange( (unsigned int) pIRwcw->GetUserData( ), m_Value ); 
+                            pCallback->OnControllerInputPointChange( (unsigned int) (uintptr_t) pIRwcw->GetUserData( ), m_Value ); 
                         }
 
                         Release( );
@@ -781,7 +782,7 @@ class radControllerInputPointDirectInput
             if ( xIWcr != NULL )
             {
                 xIWcr->SetWeakInterface( pCallback );
-                xIWcr->SetUserData( (void*) userData );
+                xIWcr->SetUserData( (void*) (uintptr_t) userData );
 
                 m_xIOl_Callbacks->AddObject( xIWcr );
             }

@@ -1444,7 +1444,7 @@ tEntity* tAnimationLoader::LoadObject(tChunkFile* f, tEntityStore* store)
                 unsigned int animSizeVersion = f->GetLong();
                 if (animSizeVersion != ANIMATION_SIZE_VERSION)
                 {
-                #ifndef RAD_RELEASE && defined(def P3D_ALLOW_ENTITY_GETNAME)
+                #if !defined(RAD_RELEASE) && defined(P3D_ALLOW_ENTITY_GETNAME)
                     char buffer[1024];
                     sprintf(buffer,"WARNING : animation %s has an old animation size chunk re-export or use p3danim\n",anim->GetName());
                     p3d::print(buffer);

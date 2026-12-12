@@ -1009,7 +1009,7 @@ void GetIn::Enter( void )
             high = mpCharacter->GetTargetVehicle()->GetPassengerLocation().y > CharacterTune::sGetInHeightThreshold;
         }
 
-        const const char** anims = NULL;
+        const char** anims = NULL;
         if(high)
         {
             if(isDriver && !slide)
@@ -1659,7 +1659,7 @@ void GetOut::DoGetOut( void )
             seat = mpCharacter->GetTargetVehicle()->GetPassengerLocation();
         }
 
-        const const char** anims = NULL;
+        const char** anims = NULL;
         if(high)
         {
             if(isDriver)

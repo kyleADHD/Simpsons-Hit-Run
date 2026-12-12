@@ -136,7 +136,7 @@ rDbgComHost::rDbgComHost( void )
     // Gain access to the shared memory containing our target information 
     // table. If it does not exist yet, we are responsible for initializing it.
     //
-    m_MemoryFileHandle = CreateFileMapping( (HANDLE) 0xFFFFFFFF, NULL, PAGE_READWRITE, 0, 
+    m_MemoryFileHandle = CreateFileMapping( INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 
                                             sizeof( TargetInformation ) * MAX_TARGETS,
                                             MEMORYFILE_NAME );
     rAssert( m_MemoryFileHandle  != NULL );
@@ -274,7 +274,7 @@ rDbgComHost::rDbgComHost( void )
     WindowClass.style = 0;
     WindowClass.lpfnWndProc = WindowProcedure;
     WindowClass.cbClsExtra = 0;
-    WindowClass.cbWndExtra = 4;
+    WindowClass.cbWndExtra = sizeof( LONG_PTR ); // holds the channel pointer
     WindowClass.hInstance = m_hInstance;
     WindowClass.hIcon = NULL;
     WindowClass.hCursor = NULL;
@@ -1004,7 +1004,7 @@ LRESULT CALLBACK rDbgComHost::WindowProcedure
         //
         // Set the windows instance data.
         //
-        SetWindowLong( hwnd, 0, (long) (((CREATESTRUCT*) lParam)->lpCreateParams) );
+        SetWindowLongPtr( hwnd, 0, (LONG_PTR) (((CREATESTRUCT*) lParam)->lpCreateParams) );
 
         return( DefWindowProc(hwnd, uMsg, wParam, lParam) );
     }
@@ -1012,7 +1012,7 @@ LRESULT CALLBACK rDbgComHost::WindowProcedure
     //
     // Get the this pointer to the channel associated with this window.
     //
-    rDbgComHostChannel* pChannel = (rDbgComHostChannel*) GetWindowLong( hwnd, 0 );
+    rDbgComHostChannel* pChannel = (rDbgComHostChannel*) GetWindowLongPtr( hwnd, 0 );
 
     return( pChannel->OnWindowMessage( hwnd, uMsg, wParam, lParam ) );
 }

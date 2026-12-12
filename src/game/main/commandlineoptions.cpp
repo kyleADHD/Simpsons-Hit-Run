@@ -77,7 +77,6 @@ void CommandLineOptions::InitDefaults()
 //==============================================================================
 void CommandLineOptions::HandleOption( const char* const optionIn )
 {
-    simpsonsUInt64 andValue;
     simpsonsUInt64 orValue = 1;
     bool optionFound = true;
 

@@ -738,7 +738,7 @@ void Console::LogMessage(int channel, char* msg, bool warning)
         size_t strLength = strlen(logMessage);
 
         //if we don't have space, wait for file completion, then start using the next buffer
-        if (bytesUsed > 0 && bytesLeft < strLength)
+        if (bytesUsed > 0 && bytesLeft < static_cast<ptrdiff_t>(strLength))
         {
             mLogFile->WaitForCompletion();
             mLogFile->WriteAsync(gConsoleMsgBuffer[gConsoleBufferIndex], bytesUsed);

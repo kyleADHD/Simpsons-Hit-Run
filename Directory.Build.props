@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    Imported by every project under this folder.
+
+    Warnings turned off here are style-only for this 2003 codebase and would
+    otherwise bury the warnings that point at real problems:
+
+      C4644  the macro-based offsetof pattern in a constant expression
+      C5055  arithmetic between two different enumeration types
+
+    Conversions (C4244, C4267) and pointer truncation (C4311, C4312) stay on:
+    on a 64-bit build they are the ones most likely to be genuine bugs.
+  -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <DisableSpecificWarnings>4644;5055;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

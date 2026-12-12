@@ -562,7 +562,7 @@ pglPrimBuffer::~pglPrimBuffer()
     delete [] colour;
 
     context->ADD_STAT(PDDI_STAT_BUFFERED_COUNT, -1);
-    context->ADD_STAT(PDDI_STAT_BUFFERED_ALLOC, -mem / 1024.0f);
+    context->ADD_STAT(PDDI_STAT_BUFFERED_ALLOC, -(mem / 1024.0f));
 }
 
 pddiPrimBufferStream* pglPrimBuffer::Lock()
