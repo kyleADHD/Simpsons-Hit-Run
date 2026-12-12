@@ -1834,6 +1834,9 @@
     <ClInclude Include="..\game\roads\trafficcontrol.h">
       <Filter>Source Files\roads</Filter>
     </ClInclude>
+    <ClInclude Include="..\game\render\drawdistance.h">
+      <Filter>Source Files\render</Filter>
+    </ClInclude>
     <ClInclude Include="..\game\render\RenderManager\FrontEndRenderLayer.h">
       <Filter>Source Files\render\RenderManager</Filter>
     </ClInclude>

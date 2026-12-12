@@ -40,6 +40,7 @@ These environment variables also change the Windows build. Set them before launc
 | `SRR2_PROMPTS` | `gamepad` or `keyboard` fixes the on-screen prompt style. By default prompts follow the last device used. |
 | `SRR2_FONT_UPSCALE` | Sets how much the game's fonts are enlarged and sharpened when they load: `1` (original), `2` or `4`. Unset means 2 below 1440 lines and 4 at 1440 and above. |
 
+| `SRR2_DRAW_DISTANCE` | How much farther than the original game the world is drawn, from `0.5` to `4`; the default is `1.5` and `1` matches the original. It scales the world cull distance (200 m, or less where a level sets it), the distance small objects such as mailboxes and hydrants disappear (about 63 m), and the distances characters switch to simpler models (30 m and 80 m). Areas the game has not loaded stay hidden whatever the setting. |
 | `SRR2_TEXTURE_PACK` | Folder to load replacement textures from. Defaults to `texturepack` in the game directory. See [Texture packs](#texture-packs). |
 | `SRR2_TEXTURE_DUMP` | `1` saves every texture the game loads to `texturedump\` as PNG, to start a texture pack from. |
 

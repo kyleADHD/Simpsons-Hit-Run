@@ -1,4 +1,5 @@
 #include <worldsim/character/characterrenderable.h>
+#include <render/drawdistance.h>
 #include <mission/gameplaymanager.h>
 #include <p3d/texture.hpp>
 #include <p3d/shader.hpp>
@@ -164,9 +165,12 @@ END_PROFILE("CharRender Cull")
     if( mbInAnyonesFrustrum )
     {
 
-        if(sqrDistFromCam > 900.0f )
+        // Simpler models beyond 30 m and 80 m in the original game, scaled
+        // with the draw distance.
+        static const float scaleSqr = GetDrawDistanceScale() * GetDrawDistanceScale();
+        if(sqrDistFromCam > 900.0f * scaleSqr )
         {
-            if(sqrDistFromCam > 6400.0f ) //>80m
+            if(sqrDistFromCam > 6400.0f * scaleSqr ) //>80m
             {
                 SetLOD(Low);
             }

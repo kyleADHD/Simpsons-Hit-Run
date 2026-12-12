@@ -802,6 +802,7 @@
     <ClInclude Include="..\game\presentation\transitionplayer.h" />
     <ClInclude Include="..\game\presentation\tutorialmanager.h" />
     <ClInclude Include="..\game\presentation\tutorialmode.h" />
+    <ClInclude Include="..\game\render\drawdistance.h" />
     <ClInclude Include="..\game\render\animentitydsgmanager\animentitydsgmanager.h" />
     <ClInclude Include="..\game\render\breakables\breakablesmanager.h" />
     <ClInclude Include="..\game\render\Culling\BlockCoord.h" />

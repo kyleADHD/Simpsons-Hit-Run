@@ -1,4 +1,5 @@
 #include <render/culling/WorldScene.h>
+#include <render/drawdistance.h>
 #include <render/culling/SpatialTreeFactory.h>
 #include <render/Culling/SpatialTree.h>
 #include <render/Culling/SpatialTreeIter.h>
@@ -133,7 +134,7 @@ WorldScene::WorldScene()
     mpStaticTree(NULL)
 {
     GetEventManager()->AddListener(this,(EventEnum)(EVENT_LOCATOR+LocatorEvent::FAR_PLANE));
-    mDrawDist = 200.0f;
+    mDrawDist = 200.0f * GetDrawDistanceScale();
 
     mpZSorts.reserve(5000);
     rTuneAssert( mpZSorts.capacity() == 5000 );
@@ -276,7 +277,8 @@ bool WorldScene::IsSphereInCone( rmt::Vector& irCenter, float iRadius )
 
     // nv:  cull small things that are far away
     const float SMALL_THING = 0.85f;
-    const float SMALL_THING_CULL_DIST_SQR = 4000.0f; // 40m
+    // About 63 m in the original game, scaled with the draw distance.
+    static const float SMALL_THING_CULL_DIST_SQR = 4000.0f * GetDrawDistanceScale() * GetDrawDistanceScale();
     rmt::Vector v;
     v.Sub(mViewPosn, irCenter);
     if( (iRadius < SMALL_THING) && (v.MagnitudeSqr() > SMALL_THING_CULL_DIST_SQR) )
@@ -335,11 +337,11 @@ void WorldScene::HandleEvent( EventEnum id, void* pEventData )
         {
             if(((EventLocator*)pEventData)->GetPlayerEntered())
             {
-                mDrawDist = rmt::LtoF(newDrawDist);
+                mDrawDist = rmt::LtoF(newDrawDist) * GetDrawDistanceScale();
             }
             else //exit 
             {
-                mDrawDist = 200.0f;
+                mDrawDist = 200.0f * GetDrawDistanceScale();
             }
         }
         return;
