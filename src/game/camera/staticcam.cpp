@@ -183,6 +183,7 @@ void StaticCam::Update( unsigned int milliseconds )
             //Not cutting, so let's try this.
             float fov, aspect = 0.0f;
             GetCamera()->GetFOV( &fov, &aspect );
+            fov = NarrowFOV( fov );
             SetFOV( fov );
         }
 

@@ -111,6 +111,21 @@ public:
     };
     
     SuperCam();
+
+    // Width / height of the display, for camera aspect ratios.
+    static float DisplayAspect();
+
+    // The field of view the camera is given for a 4:3 field of view the
+    // game asks for. On wider displays the view is widened so it shows as
+    // much height as the 4:3 framing the game was designed around, rather
+    // than cropping the top and bottom. SRR2_WIDESCREEN_FOV=0 keeps the
+    // original cropped framing; SRR2_FOV scales the field of view.
+    static float WidescreenFOV( float fov43 );
+
+    // The inverse: the 4:3 field of view that WidescreenFOV turns into
+    // fov. Use it wherever a field of view is read back from the camera and
+    // set again, so the widening is not applied twice.
+    static float NarrowFOV( float fov );
     virtual ~SuperCam();
 
     //Init...  This gets called when the camera is registered

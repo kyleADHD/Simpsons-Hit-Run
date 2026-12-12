@@ -15,6 +15,7 @@
 // Foundation Tech
 //These are included in the precompiled headers on XBOX and GC
 #include <raddebug.hpp>
+#include <SDL2/SDL.h>
 #include <raddebugwatch.hpp>
 #include <radmath/radmath.hpp>
 
@@ -135,7 +136,90 @@ SuperCam::SuperCam() :
     {
         mSCAspect = ( 16.0f / 9.0f );
     }
+#elif !defined(WORLD_BUILDER)
+    // The display's own shape, so 16:10 and ultrawide screens are not
+    // stretched from 16:9.
+    mSCAspect = DisplayAspect();
 #endif
+}
+
+//=============================================================================
+// SuperCam::DisplayAspect
+//=============================================================================
+float SuperCam::DisplayAspect()
+{
+#ifndef WORLD_BUILDER
+    if( p3d::display != NULL )
+    {
+        const int width = p3d::display->GetWidth();
+        const int height = p3d::display->GetHeight();
+        if( width > 0 && height > 0 )
+        {
+            return static_cast<float>( width ) / static_cast<float>( height );
+        }
+    }
+#endif
+    return 4.0f / 3.0f;
+}
+
+//=============================================================================
+// SuperCam::WidescreenFOV
+//=============================================================================
+namespace
+{
+bool WidenForDisplay()
+{
+    static const bool widen = [] {
+        const char* setting = SDL_getenv( "SRR2_WIDESCREEN_FOV" );
+        return !( setting && SDL_strcmp( setting, "0" ) == 0 );
+    }();
+    return widen;
+}
+
+float FOVScale()
+{
+    static const float scale = [] {
+        const char* setting = SDL_getenv( "SRR2_FOV" );
+        const float value = setting ? static_cast<float>( SDL_atof( setting ) ) : 1.0f;
+        return value >= 0.5f && value <= 2.0f ? value : 1.0f;
+    }();
+    return scale;
+}
+}
+
+float SuperCam::WidescreenFOV( float fov43 )
+{
+    const bool widen = WidenForDisplay();
+    const float scale = FOVScale();
+
+    float fov = rmt::Clamp( fov43 * scale, 0.1f, 2.9f );
+    if( widen )
+    {
+        // Keep the vertical field of view of the 4:3 framing:
+        // tan(h / 2) grows with the aspect ratio.
+        const float wider = DisplayAspect() / ( 4.0f / 3.0f );
+        if( wider > 1.0f )
+        {
+            fov = 2.0f * rmt::ATan( rmt::Tan( fov * 0.5f ) * wider );
+        }
+    }
+    return rmt::Clamp( fov, 0.1f, 3.0f );
+}
+
+//=============================================================================
+// SuperCam::NarrowFOV
+//=============================================================================
+float SuperCam::NarrowFOV( float fov )
+{
+    if( WidenForDisplay() )
+    {
+        const float wider = DisplayAspect() / ( 4.0f / 3.0f );
+        if( wider > 1.0f )
+        {
+            fov = 2.0f * rmt::ATan( rmt::Tan( fov * 0.5f ) / wider );
+        }
+    }
+    return fov / FOVScale();
 }
 
 //=============================================================================
@@ -618,7 +702,7 @@ void SuperCam::SetCameraValues( unsigned int milliseconds,
     mCamera->SetTwist( oldTwist );
 
     //Write the overriding FOV, aspect and near and far planes.
-    mCamera->SetFOV( mSCFOV, mSCAspect );
+    mCamera->SetFOV( WidescreenFOV( mSCFOV ), mSCAspect );
     mCamera->SetNearPlane( mSCNearPlane );
     mCamera->SetFarPlane( mSCFarPlane );
 
@@ -1314,6 +1398,7 @@ void SuperCam::SetupTransition( bool swap )
             
             float waste = 0.0f;
             mCamera->GetFOV( &mSCFOV, &waste );
+            mSCFOV = NarrowFOV( mSCFOV );
         }
 
         SetFlag( (Flag)TRANSITION, true );
@@ -1445,6 +1530,7 @@ void SuperCam::TransitionCamera( float timeLeftPct,
 
     float actFOV, actAspect;
     GetCamera()->GetFOV( &actFOV, &actAspect );
+    actFOV = NarrowFOV( actFOV );
     TransitionFOV( timeLeftPct, &actFOV, milliseconds );
 
     *pos = actPos;
