@@ -31,6 +31,9 @@
 #include <layer.h>
 #include <group.h>
 #include <sprite.h>
+#ifdef RAD_WIN32
+#include <input/controllerprompts.h>
+#endif
 
 // ATG
 #include <raddebug.hpp>
@@ -302,7 +305,12 @@ void CGuiScreenTutorial::InitIntro()
     }
 
     rAssert( m_tutorialMessage != NULL );
+#ifdef RAD_WIN32
+    // name gamepad buttons instead of keys while a gamepad is in use
+    m_tutorialMessage->SetBitmapText( ControllerPrompts::Filter( text ) );
+#else
     m_tutorialMessage->SetBitmapText( text );
+#endif
 
 #ifdef WAIT_UNTIL_DIALOG_DONE
     this->SetButtonVisible( BUTTON_ICON_ACCEPT, false ); // hide by default

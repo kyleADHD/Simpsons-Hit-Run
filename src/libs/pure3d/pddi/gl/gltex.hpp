@@ -50,6 +50,23 @@ public:
     // the texture is not an uncompressed 32-bit image that fits.
     bool EnableGlyphUpscale(int factor);
 
+    // Texture packs (see p3d/texture.cpp).
+    //
+    // Copies the top mip level to rgba (GetWidth() x GetHeight() x 4 bytes)
+    // as 8-bit RGBA, bottom row first like OpenGL, decoding DXT1/3/5.
+    // Returns false for formats it cannot read.
+    bool ReadImage(unsigned char* rgba) const;
+
+    // Uploads rgba (width x height x 4 bytes, 8-bit RGBA, bottom row first,
+    // allocated with malloc) in place of the original image. Takes ownership
+    // of rgba whether or not it succeeds. GetWidth()/GetHeight() keep the
+    // original size, so UVs and anything sized from them are unchanged.
+    bool SetReplacement(int width, int height, unsigned char* rgba);
+    bool IsReplaced() const { return replaced; }
+
+    // True once the uploaded image has a generated mip chain.
+    bool IsMipmapped() const { return mipmapped; }
+
 protected:
     pglContext* context;
 
@@ -61,6 +78,12 @@ protected:
     bool valid;
     bool upscale2x = false;
     int glyphUpscale = 1;
+    bool dynamic = false;
+    bool mipmapped = false;
+    bool replaced = false;
+    unsigned char* replacement = nullptr;
+    int replacementWidth = 0, replacementHeight = 0;
+    int uploadedWidth = 0, uploadedHeight = 0;
     unsigned int gltexture;
     int priority;
 

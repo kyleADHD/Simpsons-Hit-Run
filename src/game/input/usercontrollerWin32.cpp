@@ -34,6 +34,7 @@
 #include <input/Gamepad.h>
 #include <input/SteeringWheel.h>
 #include <input/inputmanager.h>
+#include <input/controllerprompts.h>
 
 #include <input/steeringspring.h>
 #include <input/baseDamper.h>
@@ -74,15 +75,28 @@ static const int PAD_LEFT_TRIGGER = DIJOFS_Z;
 static const eDirectionType PAD_LEFT_TRIGGER_DIR = DIR_UP;
 static const int PAD_RIGHT_TRIGGER = DIJOFS_Z;
 static const eDirectionType PAD_RIGHT_TRIGGER_DIR = DIR_DOWN;
+static const int PAD_BACK = DIJOFS_BUTTON6;
+static const int PAD_RIGHT_STICK_CLICK = DIJOFS_BUTTON9;
+
+// The original defaults also gave two actions in the same input map one
+// button, and the second assignment removed the first: Sprint lost button 7
+// to Camera Look Up, and Reset Car lost button 5 to Camera Toggle, so
+// neither had a gamepad button. Camera Look Up now uses the right stick
+// click and Camera Toggle uses Back.
 
 // Written to the profile once its gamepad bindings use the layout above.
+// "xinput" marked the first version of this layout, which still had the
+// Sprint and Reset Car conflicts.
 static const char* const GAMEPAD_LAYOUT_PROPERTY = "gamepadlayout";
-static const char* const GAMEPAD_LAYOUT_VALUE = "xinput";
+static const char* const GAMEPAD_LAYOUT_VALUE = "xinput2";
 
-// Old gamepad defaults and their replacements. Profiles saved before the
-// layout change are updated only where a binding still matches its old
-// default, so bindings a player chose are kept. Listed in the same order as
-// LoadDefaults() so shared inputs end up assigned the same way.
+// Steps that bring an older profile's gamepad bindings to the current
+// defaults. A step applies only while the binding is still the old default
+// (or, with UNBOUND, while the action has no gamepad binding), so bindings
+// a player chose are kept. Order matters: a step that frees an input comes
+// before the step that reuses it.
+static const int UNBOUND = -1;
+
 struct GamepadDefaultMigration
 {
     int virtualKey;
@@ -94,19 +108,23 @@ struct GamepadDefaultMigration
 
 static const GamepadDefaultMigration s_GamepadDefaultMigrations[] =
 {
-    { InputManager::Sprint,            DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
-    { InputManager::Accelerate,        DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
-    { InputManager::Reverse,           DIJOFS_BUTTON6, DIR_UP,   PAD_LEFT_TRIGGER,  PAD_LEFT_TRIGGER_DIR },
-    { InputManager::CameraLeft,        DIJOFS_Z,       DIR_DOWN, PAD_RIGHT_STICK_X, DIR_DOWN },
-    { InputManager::CameraRight,       DIJOFS_Z,       DIR_UP,   PAD_RIGHT_STICK_X, DIR_UP },
-    { InputManager::CameraMoveIn,      DIJOFS_RZ,      DIR_UP,   PAD_RIGHT_STICK_Y, DIR_UP },
-    { InputManager::CameraMoveOut,     DIJOFS_RZ,      DIR_DOWN, PAD_RIGHT_STICK_Y, DIR_DOWN },
-    { InputManager::CameraZoom,        DIJOFS_BUTTON6, DIR_UP,   PAD_LEFT_TRIGGER,  PAD_LEFT_TRIGGER_DIR },
-    { InputManager::CameraLookUp,      DIJOFS_BUTTON7, DIR_UP,   PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR },
-    { InputManager::CameraCarLeft,     DIJOFS_Z,       DIR_DOWN, PAD_RIGHT_STICK_X, DIR_DOWN },
-    { InputManager::CameraCarRight,    DIJOFS_Z,       DIR_UP,   PAD_RIGHT_STICK_X, DIR_UP },
-    { InputManager::CameraCarLookUp,   DIJOFS_RZ,      DIR_UP,   PAD_RIGHT_STICK_Y, DIR_UP },
-    { InputManager::CameraCarLookBack, DIJOFS_RZ,      DIR_DOWN, PAD_RIGHT_STICK_Y, DIR_DOWN },
+    { InputManager::Accelerate,        DIJOFS_BUTTON7,    DIR_UP,   PAD_RIGHT_TRIGGER,     PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::Reverse,           DIJOFS_BUTTON6,    DIR_UP,   PAD_LEFT_TRIGGER,      PAD_LEFT_TRIGGER_DIR },
+    { InputManager::CameraLeft,        DIJOFS_Z,          DIR_DOWN, PAD_RIGHT_STICK_X,     DIR_DOWN },
+    { InputManager::CameraRight,       DIJOFS_Z,          DIR_UP,   PAD_RIGHT_STICK_X,     DIR_UP },
+    { InputManager::CameraMoveIn,      DIJOFS_RZ,         DIR_UP,   PAD_RIGHT_STICK_Y,     DIR_UP },
+    { InputManager::CameraMoveOut,     DIJOFS_RZ,         DIR_DOWN, PAD_RIGHT_STICK_Y,     DIR_DOWN },
+    { InputManager::CameraZoom,        DIJOFS_BUTTON6,    DIR_UP,   PAD_LEFT_TRIGGER,      PAD_LEFT_TRIGGER_DIR },
+    { InputManager::CameraLookUp,      DIJOFS_BUTTON7,    DIR_UP,   PAD_RIGHT_STICK_CLICK, DIR_UP },
+    { InputManager::CameraLookUp,      PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR, PAD_RIGHT_STICK_CLICK, DIR_UP }, // "xinput" profiles
+    { InputManager::Sprint,            DIJOFS_BUTTON7,    DIR_UP,   PAD_RIGHT_TRIGGER,     PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::Sprint,            UNBOUND,           DIR_UP,   PAD_RIGHT_TRIGGER,     PAD_RIGHT_TRIGGER_DIR },
+    { InputManager::CameraToggle,      DIJOFS_BUTTON5,    DIR_UP,   PAD_BACK,              DIR_UP },
+    { InputManager::ResetCar,          UNBOUND,           DIR_UP,   DIJOFS_BUTTON5,        DIR_UP },
+    { InputManager::CameraCarLeft,     DIJOFS_Z,          DIR_DOWN, PAD_RIGHT_STICK_X,     DIR_DOWN },
+    { InputManager::CameraCarRight,    DIJOFS_Z,          DIR_UP,   PAD_RIGHT_STICK_X,     DIR_UP },
+    { InputManager::CameraCarLookUp,   DIJOFS_RZ,         DIR_UP,   PAD_RIGHT_STICK_Y,     DIR_UP },
+    { InputManager::CameraCarLookBack, DIJOFS_RZ,         DIR_DOWN, PAD_RIGHT_STICK_Y,     DIR_DOWN },
 };
 
 #ifdef WORLD_BUILDER
@@ -401,6 +419,19 @@ void UserController::OnControllerInputPointChange( unsigned int code, float valu
     const float deadZone = cont == GAMEPAD && m_pController[cont]->IsInputAxis( dxKey )
         ? m_gamepadDeadZone : 0.10f;
 
+    // Track whether the player is using a gamepad or the keyboard and mouse,
+    // for on-screen prompts. Mouse movement doesn't count, so a nudged mouse
+    // doesn't switch prompts away from the gamepad.
+    if( !( cont == MOUSE && m_pController[ cont ]->IsMouseAxis( dxKey ) ) )
+    {
+        float strongest = 0.0f;
+        for( int dir = 0; dir < ndirections; dir++ )
+        {
+            strongest = dvalues[ dir ] > strongest ? dvalues[ dir ] : strongest;
+        }
+        ControllerPrompts::NoteInput( cont, strongest );
+    }
+
     // Check if we're remapping a key.
     if( mMapData.MapNext )
     {
@@ -416,9 +447,7 @@ void UserController::OnControllerInputPointChange( unsigned int code, float valu
             int vButton = m_pController[ cont ]->GetMap( dxKey, (eDirectionType) dir, (eMapType) map );
             if( vButton != Input::INVALID_CONTROLLERID )
             {
-                const int button = cont == GAMEPAD && vButton == InputManager::Attack
-                    ? InputManager::GamepadAttack : vButton;
-                SetButtonValue( button, dvalues[ dir ], cont == KEYBOARD, deadZone );
+                SetButtonValue( vButton, dvalues[ dir ], cont == KEYBOARD, deadZone );
             }
             if( vButton == InputManager::feBack && cont != KEYBOARD )
             {
@@ -1081,8 +1110,8 @@ void UserController::LoadDefaults()
     SetMap( SLOT_SECONDARY, InputManager::CameraMoveIn, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_UP );
     SetMap( SLOT_SECONDARY, InputManager::CameraMoveOut, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_DOWN );
     SetMap( SLOT_SECONDARY, InputManager::CameraZoom, GAMEPAD, PAD_LEFT_TRIGGER, PAD_LEFT_TRIGGER_DIR );
-    SetMap( SLOT_SECONDARY, InputManager::CameraLookUp, GAMEPAD, PAD_RIGHT_TRIGGER, PAD_RIGHT_TRIGGER_DIR );
-    SetMap( SLOT_SECONDARY, InputManager::CameraToggle, GAMEPAD, DIJOFS_BUTTON5 );
+    SetMap( SLOT_SECONDARY, InputManager::CameraLookUp, GAMEPAD, PAD_RIGHT_STICK_CLICK );
+    SetMap( SLOT_SECONDARY, InputManager::CameraToggle, GAMEPAD, PAD_BACK );
     SetMap( SLOT_SECONDARY, InputManager::CameraCarLeft, GAMEPAD, PAD_RIGHT_STICK_X, DIR_DOWN );
     SetMap( SLOT_SECONDARY, InputManager::CameraCarRight, GAMEPAD, PAD_RIGHT_STICK_X, DIR_UP );
     SetMap( SLOT_SECONDARY, InputManager::CameraCarLookUp, GAMEPAD, PAD_RIGHT_STICK_Y, DIR_UP );
@@ -1246,15 +1275,45 @@ void UserController::LoadConfig( ConfigString& config )
     }
 }
 
+bool UserController::GetGamepadBinding( int virtualKey, int& dxKey, eDirectionType& dir ) const
+{
+    for( int map = 0; map < Input::MaxVirtualMappings; map++ )
+    {
+        eControllerType cont;
+        if( GetMap( map, virtualKey, cont, dxKey, dir ) && cont == GAMEPAD )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void UserController::MigrateGamepadDefaults()
 {
     for( const GamepadDefaultMigration& migration : s_GamepadDefaultMigrations )
     {
-        eControllerType cont;
-        int dxKey;
-        eDirectionType dir;
-        if( GetMap( SLOT_SECONDARY, migration.virtualKey, cont, dxKey, dir ) &&
-            cont == GAMEPAD && dxKey == migration.oldKey && dir == migration.oldDir )
+        int dxKey = 0;
+        eDirectionType dir = DIR_UP;
+        const bool bound = GetGamepadBinding( migration.virtualKey, dxKey, dir );
+
+        bool apply = false;
+        if( migration.oldKey == UNBOUND )
+        {
+            // Only fill an empty secondary slot; never displace a keyboard
+            // or mouse binding the player put there.
+            eControllerType cont;
+            int slotKey;
+            eDirectionType slotDir;
+            apply = !bound && !GetMap( SLOT_SECONDARY, migration.virtualKey, cont, slotKey, slotDir );
+        }
+        else
+        {
+            eControllerType cont;
+            apply = GetMap( SLOT_SECONDARY, migration.virtualKey, cont, dxKey, dir ) &&
+                    cont == GAMEPAD && dxKey == migration.oldKey && dir == migration.oldDir;
+        }
+
+        if( apply )
         {
             SetMap( SLOT_SECONDARY, migration.virtualKey, GAMEPAD, migration.newKey, migration.newDir );
         }
@@ -1515,6 +1574,9 @@ void UserController::LoadFEMappings()
     m_pController[GAMEPAD]->SetMap( DIJOFS_X, DIR_DOWN, InputManager::feMoveLeft );
     m_pController[GAMEPAD]->SetMap( DIJOFS_BUTTON0, DIR_UP, InputManager::feSelect );
     m_pController[GAMEPAD]->SetMap( DIJOFS_BUTTON1, DIR_UP, InputManager::feBack );
+    // Y does what F1 does in menus (for example "Disable Tutorials"), which
+    // the gamepad had no way to reach.
+    m_pController[GAMEPAD]->SetMap( DIJOFS_BUTTON3, DIR_UP, InputManager::feFunction1 );
     m_pController[GAMEPAD]->SetMap( DIJOFS_POV(0), DIR_UP, InputManager::feMoveUp );
     m_pController[GAMEPAD]->SetMap( DIJOFS_POV(0), DIR_DOWN, InputManager::feMoveDown );
     m_pController[GAMEPAD]->SetMap( DIJOFS_POV(0), DIR_RIGHT, InputManager::feMoveRight );

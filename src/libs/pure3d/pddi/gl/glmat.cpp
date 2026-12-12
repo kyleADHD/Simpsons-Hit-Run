@@ -7,6 +7,7 @@
 #include <pddi/gl/gltex.hpp>
 #include <pddi/gl/glcon.hpp>
 #include <pddi/gl/gldisplay.hpp>
+#include <pddi/gl/glshader.hpp>
 
 #include <microprofile.h>
 
@@ -290,7 +291,20 @@ void pglMat::SetDevPass(unsigned pass)
         texEnv[i].texture->SetGLState();
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filterMagTable[texEnv[i].filterMode]);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filterMinTable[texEnv[i].filterMode]);
+
+        // With a mip chain, filtered textures use trilinear and anisotropic
+        // filtering; point-sampled ones stay point-sampled.
+        if (texEnv[i].texture->IsMipmapped() && texEnv[i].filterMode != PDDI_FILTER_NONE && pglModernRendering())
+        {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            const float anisotropy = pglMaxAnisotropy();
+            if (anisotropy > 1.0f)
+                glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, anisotropy);
+        }
+        else
+        {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filterMinTable[texEnv[i].filterMode]);
+        }
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, uvTable[texEnv[i].uvMode]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, uvTable[texEnv[i].uvMode]);
         glTexEnvi(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
@@ -357,6 +371,8 @@ void pglMat::SetDevPass(unsigned pass)
     {
         glEnable(GL_CULL_FACE);
     }
+
+    pglApplyShader(texEnv[i].texture != NULL, texEnv[i].lit);
 }
 
 

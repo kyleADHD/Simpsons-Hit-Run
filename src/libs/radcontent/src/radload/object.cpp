@@ -8,6 +8,16 @@
 #include <radmemorymonitor.hpp>
 #include <string.h>
 #include <typeinfo>
+#include <atomic>
+
+// The resource loader runs on its own thread and searches the main inventory
+// while the game thread uses it, so both threads add and drop references to
+// the same objects (inventory hash tables, textures, shaders). Unsynchronised
+// ++/-- could lose an update and free an object that was still in use.
+static inline std::atomic_ref< unsigned int > RefCountOf( unsigned int& count )
+{
+    return std::atomic_ref< unsigned int >( count );
+}
 
 
 #ifdef RADLOAD_HEAP_DEBUGGING
@@ -124,7 +134,7 @@ void radLoadObject::AddRef()
 #ifdef RADLOAD_HEAP_DEBUGGING
     rAssertMsg( ValidAddress( static_cast<const void*>(this) ), "Failed to verify address in radLoadObject::AddRef().\nPossible bad cast, or already deleted object.\n" );
 #endif
-    m_refCount++;
+    RefCountOf( m_refCount ).fetch_add( 1, std::memory_order_relaxed );
 }
 
 void radLoadObject::Release()
@@ -137,7 +147,9 @@ void radLoadObject::Release()
     rAssertMsg( ValidAddress( static_cast<const void*>(this) ), "Failed to verify address in radLoadObject::Release.\nPossible double delete\n" );
 #endif
 #endif
-    if( m_refCount < 2 )
+    // Drop the reference atomically; the thread that takes the count from
+    // 1 (or from an unbalanced 0) is the one that deletes.
+    if( RefCountOf( m_refCount ).fetch_sub( 1, std::memory_order_acq_rel ) < 2 )
     {
 #ifdef RADLOAD_HEAP_DEBUGGING
     rAssertMsg( ValidAddress( static_cast<const void*>(this) ), "Failed to verify address in radLoadObject::Release.\nPossible double delete\n" );
@@ -149,7 +161,6 @@ void radLoadObject::Release()
         delete this;
         return;
     }
-    m_refCount--;
 }
 
 void radLoadObject::ReleaseVerified()

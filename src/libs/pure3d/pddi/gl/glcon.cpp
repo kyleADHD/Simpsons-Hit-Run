@@ -8,9 +8,11 @@
 #include <pddi/gl/gldisplay.hpp>
 #include <pddi/gl/gltex.hpp>
 #include <pddi/gl/glmat.hpp>
+#include <pddi/gl/glshader.hpp>
 
 #include <pddi/base/debug.hpp>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <SDL2/SDL.h>
 
@@ -138,6 +140,11 @@ void pglContext::BeginFrame()
 void pglContext::EndFrame()
 {
     pddiBaseContext::EndFrame();
+}
+
+void pglContext::PostProcessScene()
+{
+    pglPostProcessScene(display->GetWidth(), display->GetHeight());
 }
 
 // buffer clearing
@@ -690,7 +697,46 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
     pddiBaseShader* material = (pddiBaseShader*)mat;
     ADD_STAT(PDDI_STAT_MATERIAL_OPS, !material->IsCurrent());
     material->SetMaterial();
-    ((pglPrimBuffer*)buffer)->Display();
+    pglPrimBuffer* primBuffer = (pglPrimBuffer*)buffer;
+
+    GLint program = 0;
+    if (pglClassicSplit())
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program != 0)
+    {
+        // Comparison mode: fixed function on the left half of the viewport,
+        // the lighting program on the right, in the same frame.
+        GLint viewport[4] = { 0, 0, 0, 0 };
+        GLint savedBox[4] = { 0, 0, 0, 0 };
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_SCISSOR_BOX, savedBox);
+        const bool scissorWasOn = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+        const GLint half = viewport[2] / 2;
+
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(viewport[0], viewport[1], half, viewport[3]);
+        glUseProgram(0);
+        primBuffer->Display();
+        glScissor(viewport[0] + half, viewport[1], viewport[2] - half, viewport[3]);
+        glUseProgram(program);
+        primBuffer->Display();
+
+        glScissor(savedBox[0], savedBox[1], savedBox[2], savedBox[3]);
+        if (!scissorWasOn)
+            glDisable(GL_SCISSOR_TEST);
+    }
+    else
+    {
+        primBuffer->Display();
+    }
+
+    // Cartoon outline: draw the mesh again as an inflated back-face hull.
+    pglMat* glMaterial = dynamic_cast<pglMat*>(material);
+    if (glMaterial != NULL && glMaterial->WantsOutline() && primBuffer->CanOutline() && pglBeginOutline())
+    {
+        primBuffer->Display();
+        pglEndOutline();
+    }
 }
 
 // lighting
@@ -709,9 +755,11 @@ void pglContext::SetupHardwareLight(int handle)
     if (!light.enabled)
     {
         glDisable(h);
+        pglSetLightEnabled(handle, false);
         return;
     }
     glEnable(h);
+    pglSetLightEnabled(handle, true);
 
     glLightf(h, GL_CONSTANT_ATTENUATION, light.attenA);
     glLightf(h, GL_LINEAR_ATTENUATION, light.attenB);

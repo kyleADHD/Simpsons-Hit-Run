@@ -174,6 +174,10 @@ public:
     // Set up the physical-logical button mappings.
     void LoadControllerMappings( void );
 
+    // Finds the gamepad input bound to a virtual button in either mapping
+    // slot. Used to label on-screen prompts with the player's own bindings.
+    bool GetGamepadBinding( int virtualKey, int& dxKey, eDirectionType& dir ) const;
+
     // return the button id from the name.
     int GetIdByName( const char* pszName ) const;
 

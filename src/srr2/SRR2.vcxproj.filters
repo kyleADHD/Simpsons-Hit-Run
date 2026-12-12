@@ -2425,6 +2425,9 @@
     <ClCompile Include="..\game\gameflow\gameflow.cpp">
       <Filter>Source Files\gameflow</Filter>
     </ClCompile>
+    <ClCompile Include="..\game\input\controllerprompts.cpp">
+      <Filter>Source Files\input</Filter>
+    </ClCompile>
     <ClCompile Include="..\game\input\usercontrollerWin32.cpp">
       <Filter>Source Files\input</Filter>
     </ClCompile>

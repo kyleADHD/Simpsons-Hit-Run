@@ -1200,6 +1200,7 @@
     <ClCompile Include="..\game\input\rumblewin32.cpp" />
     <ClCompile Include="..\game\input\steeringspring.cpp" />
     <ClCompile Include="..\game\input\SteeringWheel.cpp" />
+    <ClCompile Include="..\game\input\controllerprompts.cpp" />
     <ClCompile Include="..\game\input\usercontrollerWin32.cpp" />
     <ClCompile Include="..\game\input\virtualinputs.cpp" />
     <ClCompile Include="..\game\input\wheelrumble.cpp" />

@@ -325,6 +325,15 @@ public:
 
    PDDI_INTERFACE bool IsWidescreen(void) {return GetWidth() * 3 > GetHeight() * 4; };
 
+   // Horizontal scale that keeps 4:3 interface art in proportion on this
+   // display: 0.75 at 16:9, 0.83 at 16:10, about 0.57 at 21:9, 1 at 4:3.
+   PDDI_INTERFACE float GetWidescreenCorrectionScale(void)
+   {
+       const int w = GetWidth();
+       const int h = GetHeight();
+       return ( IsWidescreen() && w > 0 ) ? ( 4.0f * h ) / ( 3.0f * w ) : 1.0f;
+   }
+
    PDDI_INTERFACE void SetForceVSync(bool IsForceVSync, bool only60 = false) {m_ForceVSync = IsForceVSync; m_only60 = only60;}
    PDDI_INTERFACE bool GetForceVSync(void) {return m_ForceVSync;}
 
@@ -485,6 +494,12 @@ public:
     // frame synchronisation
     PDDI_INTERFACE void BeginFrame() PDDI_PURE;
     PDDI_INTERFACE void EndFrame() PDDI_PURE;
+
+    // Applies screen effects (colour grading, sharpening, bloom) to what has
+    // been drawn so far this frame. Call it once the 3D world is drawn and
+    // before the interface, so text and menus are left untouched. Devices
+    // without post-processing do nothing.
+    PDDI_INTERFACE void PostProcessScene() {}
 
     // buffer clearing
     PDDI_INTERFACE void SetClearColour(pddiColour colour) PDDI_PURE;

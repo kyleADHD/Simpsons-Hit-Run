@@ -400,6 +400,9 @@
     <ClCompile Include="pddi\gl\gltex.cpp">
       <Filter>Pddi Source\gl</Filter>
     </ClCompile>
+    <ClCompile Include="pddi\gl\glshader.cpp">
+      <Filter>Pddi Source\gl</Filter>
+    </ClCompile>
     <ClCompile Include="pddi\gl\display_win32\gldisplay.cpp">
       <Filter>Pddi Source\gl\display_win32</Filter>
     </ClCompile>

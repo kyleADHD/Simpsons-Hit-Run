@@ -98,6 +98,15 @@ class Text
 
 };
 
+//
+// A function that can rewrite a text element's string just before it is
+// laid out and drawn, for example to swap keyboard prompts for gamepad ones.
+// It returns the source when it changes nothing, or a buffer that stays
+// valid until its next call.
+//
+typedef const UnicodeChar* ( *TextFilter )( const UnicodeChar* source );
+void SetTextFilter( TextFilter filter );
+
 } // End namespace
 
 #endif // End conditional inclusion

@@ -1,0 +1,69 @@
+//=============================================================================
+// File:        glshader.hpp
+//
+// Description: The modern rendering path for the OpenGL device.
+//
+//              A GLSL 1.20 program that reads the same fixed-function state
+//              the engine already sets (matrices, lights, material, fog) and
+//              computes lighting per pixel instead of per vertex. Alpha test
+//              and blending still run in fixed-function hardware after it.
+//
+//              SRR2_RENDERER=classic turns the modern path off: no shader,
+//              mipmaps or anisotropic filtering, as the game originally drew.
+//=============================================================================
+
+#ifndef PGL_SHADER_HPP
+#define PGL_SHADER_HPP
+
+// Whether the modern path is in use. Starts from SRR2_RENDERER; F11
+// switches it while the game runs, to compare the two.
+bool pglModernRendering();
+void pglToggleModernRendering();
+
+// Binds the lighting program for the draw that follows and sets its inputs
+// from the current fixed-function state. Does nothing on the classic path
+// or if the program could not be built.
+void pglApplyShader(bool textured, bool lit);
+
+// Tells the lighting program that a GL light was switched on or off. Call it
+// alongside glEnable/glDisable(GL_LIGHTn).
+void pglSetLightEnabled(int index, bool enabled);
+
+// Cel shading: lit surfaces take two flat tones instead of a smooth
+// gradient. On by default on the modern path; SRR2_CEL=0 turns it off and
+// F9 switches it in game.
+void pglToggleCelShading();
+
+// Lighting per pixel (default) or per vertex like the classic renderer,
+// plus two split-screen comparison modes. SRR2_LIGHTING=vertex, split or
+// classicsplit picks the starting mode; F8 cycles them in game.
+void pglTogglePerVertexLighting();
+
+// True in the classic | per-pixel comparison mode: each mesh is drawn twice,
+// fixed function on the left half of the screen and shaded on the right.
+bool pglClassicSplit();
+
+// Cartoon outlines around lit, opaque meshes. On by default on the modern
+// path; SRR2_OUTLINES=0 turns them off and F10 switches them in game.
+bool pglOutlinesEnabled();
+void pglToggleOutlines();
+
+// Set up the outline pass for the mesh just drawn; returns false if it
+// should be skipped. Draw the mesh again, then call pglEndOutline().
+bool pglBeginOutline();
+void pglEndOutline();
+
+// Screen effects on the finished 3D frame: gentle sharpening, a soft glow
+// around bright areas, richer colour and a light vignette. On by default on
+// the modern path; SRR2_POST=0 turns them off and SRR2_POST=split shows the
+// untouched frame on the left half. F7 cycles on, split and off in game.
+void pglTogglePostProcessing();
+
+// Applies the screen effects to the back buffer, which is width x height.
+// Needs framebuffer objects (OpenGL 3.0); does nothing without them.
+void pglPostProcessScene(int width, int height);
+
+// Largest anisotropic filtering level the driver supports, or 0 if none.
+float pglMaxAnisotropy();
+
+#endif // PGL_SHADER_HPP

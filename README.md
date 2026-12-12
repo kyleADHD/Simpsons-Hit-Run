@@ -28,7 +28,29 @@ These environment variables also change the Windows build. Set them before launc
 | `SRR2_FPS_LIMIT` | Caps the frame rate, for example `60` or `144`. Accepts 10 to 1000. Unset means no cap. |
 | `SRR2_GAMEPAD_BACKEND` | Set to `dinput` to read gamepads through DirectInput instead of SDL. By default, any gamepad SDL recognises uses SDL, which adds hot-plugging and rumble. |
 | `SRR2_FRAME_REPORT` | Writes per-frame work times to the given CSV path. |
+| `SRR2_RENDERER` | `classic` uses the original fixed-function renderer. By default the game lights per pixel and uses mipmaps with anisotropic filtering. Press **F11** in game to switch between the two. |
+| `SRR2_MSAA` | Anti-aliasing samples: `0`, `2`, `4` (default) or `8`. |
+| `SRR2_OUTLINES` | `0` turns off the cartoon outlines drawn around characters and lit objects. Press **F10** in game to toggle them. Outlines need the default renderer. |
+| `SRR2_CEL` | `0` turns off cel shading, which lights characters and cars with two flat tones instead of a smooth gradient. Press **F9** in game to toggle it. Needs the default renderer. |
+| `SRR2_LIGHTING` | `vertex` lights per vertex like the classic renderer instead of per pixel. `split` and `classicsplit` are comparison modes that light the left half of the screen per vertex or with the classic renderer and the right half per pixel, in the same frame; `classicsplit` draws every mesh twice. Press **F8** in game to cycle the modes. |
+| `SRR2_POST` | `0` turns off the screen effects applied to the 3D world: sharpening, a soft glow around bright areas, richer colour and a light vignette. `split` leaves the left half of the screen untouched for comparison. Menus, the HUD, movies and fades are never affected. Press **F7** in game to cycle on, split and off. Needs the default renderer and OpenGL 3.0. |
+| `SRR2_PROMPTS` | `gamepad` or `keyboard` fixes the on-screen prompt style. By default prompts follow the last device used. |
 | `SRR2_FONT_UPSCALE` | Sets how much the game's fonts are enlarged and sharpened when they load: `1` (original), `2` or `4`. Unset means 2 below 1440 lines and 4 at 1440 and above. |
+
+| `SRR2_TEXTURE_PACK` | Folder to load replacement textures from. Defaults to `texturepack` in the game directory. See [Texture packs](#texture-packs). |
+| `SRR2_TEXTURE_DUMP` | `1` saves every texture the game loads to `texturedump\` as PNG, to start a texture pack from. |
+
+Press **F12** in game to save a screenshot to `screenshots\` in the game directory.
+
+### Texture packs
+
+The game can draw higher-resolution copies of its textures in place of the originals. Most world textures are only 64×64 pixels, so this is the main way to make buildings, signs and roads look sharper.
+
+1. Run the game once with `SRR2_TEXTURE_DUMP=1` and play through the areas you want to improve. Each texture is saved as `texturedump\<archive>\<texture>.png`, where `<archive>` is the `.p3d` file it came from, for example `texturedump\l1z1\Simpson_house_A1.png`.
+2. Make a larger copy of each texture you want to change, for example with an image upscaler or by repainting it. Keep the aspect ratio; the size does not need to be a power of two.
+3. Save it under `texturepack\` in the game directory with the same name. Either keep the archive folder (`texturepack\l1z1\Simpson_house_A1.png`), which applies to that archive only, or put it directly in `texturepack\` (`texturepack\Simpson_house_A1.png`) to apply it wherever a texture of that name loads. The archive folder wins if both exist.
+
+Replacements are read as each area loads, so new files take effect the next time the area that uses them loads. Characters are mostly coloured from a small palette texture (`char_swatches_lit`), so packs change them little. Keep texture packs and dumps out of commits: they are game artwork.
 
 Gamepads read through SDL keep the button layout DirectInput reported for Xbox-style controllers, so bindings saved in `simpsons.ini` still apply.
 

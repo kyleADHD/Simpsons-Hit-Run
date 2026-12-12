@@ -69,6 +69,13 @@ int main( int argc, char *argv[] )
     // Initialize SDL subsystems
     //
     SDL_SetMainReady();
+
+    // Without this Windows treats the game as DPI-unaware: at 125% display
+    // scaling it renders at 80% of the desktop resolution and the compositor
+    // stretches the result, which blurs the whole picture. Per-monitor
+    // awareness renders at the monitor's real resolution.
+    SDL_SetHint( SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2" );
+
     SDL_Init( SDL_INIT_EVENTS | SDL_INIT_VIDEO );
     SDL_LogSetOutputFunction( LogOutputFunction, NULL );
 

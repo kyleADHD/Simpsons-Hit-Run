@@ -6,8 +6,11 @@
 #include <pddi/gl/gldisplay.hpp>
 #include <pddi/gl/gltex.hpp>
 #include <pddi/gl/glcon.hpp>
+#include <pddi/gl/glshader.hpp>
 
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include <algorithm>
 #include <vector>
 #include <pddi/base/debug.hpp>
@@ -180,7 +183,7 @@ std::vector<unsigned char> UpscaleGlyphTexture(const unsigned char* source, int 
 
 bool pglTexture::EnableGlyphUpscale(int factor)
 {
-    if ((factor == 2 || factor == 4) && !gltexture && !upscale2x && lock.depth == 32 &&
+    if ((factor == 2 || factor == 4) && !gltexture && !upscale2x && !replaced && lock.depth == 32 &&
         (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
         xSize * factor <= context->GetMaxTextureDimension() &&
         ySize * factor <= context->GetMaxTextureDimension())
@@ -193,7 +196,7 @@ bool pglTexture::EnableGlyphUpscale(int factor)
 
 void pglTexture::EnableUpscale2x()
 {
-    if (!gltexture && lock.depth == 32 && (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
+    if (!gltexture && !replaced && lock.depth == 32 && (lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_ARGB8888) &&
         xSize >= 8 && ySize >= 8 && xSize <= 128 && ySize <= 128 &&
         xSize * 2 <= context->GetMaxTextureDimension() && ySize * 2 <= context->GetMaxTextureDimension())
     {
@@ -212,6 +215,30 @@ void pglTexture::SetGLState(void)
         glGenTextures(1, &gltexture);
     glBindTexture(GL_TEXTURE_2D, gltexture);
 
+    if(!valid && replacement)
+    {
+        // A texture pack image. Formats without alpha stay without it, so
+        // alpha left in a replacement cannot make an opaque surface see-through.
+        const bool opaque = lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_RGB565 ||
+                            lock.format == PDDI_PIXEL_RGB555;
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, opaque ? GL_RGB8 : GL_RGBA8, replacementWidth, replacementHeight,
+                     0, GL_RGBA, GL_UNSIGNED_BYTE, replacement);
+        uploadedWidth = replacementWidth;
+        uploadedHeight = replacementHeight;
+        free(replacement);
+        replacement = nullptr;
+
+        mipmapped = false;
+        if (glGenerateMipmap != NULL)
+        {
+            glGenerateMipmap(GL_TEXTURE_2D);
+            mipmapped = true;
+        }
+        valid = true;
+        return;
+    }
+
     if(!valid)
     {
         if (type == PDDI_TEXTYPE_DXT1 || type == PDDI_TEXTYPE_DXT3 || type == PDDI_TEXTYPE_DXT5)
@@ -220,6 +247,8 @@ void pglTexture::SetGLState(void)
             const GLenum internalFormat = PickPixelFormat(lock.format);
             glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat, xSize,
                 ySize, 0, (int)(ceil(xSize/4.0)*ceil(ySize/4.0)*blocksize), (GLvoid*)bits[0]);
+            uploadedWidth = xSize;
+            uploadedHeight = ySize;
         }
         else
         {
@@ -242,11 +271,24 @@ void pglTexture::SetGLState(void)
                                                      xSize, ySize, glyphUpscale);
                 pixels = upscaledPixels.data();
             }
-            if (needsStorage)
+            // A replacement may have left storage of another size behind.
+            if (needsStorage || uploadedWidth != uploadWidth || uploadedHeight != uploadHeight)
                 glTexImage2D(GL_TEXTURE_2D, 0, PickPixelFormat(lock.format), uploadWidth, uploadHeight,
                              0, format, GL_UNSIGNED_BYTE, pixels);
             else
                 glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, uploadWidth, uploadHeight, format, GL_UNSIGNED_BYTE, pixels);
+            uploadedWidth = uploadWidth;
+            uploadedHeight = uploadHeight;
+
+            // Build the mip chain so distant surfaces filter instead of
+            // shimmering. Textures that change every frame (movies) skip it.
+            mipmapped = false;
+            // Text is drawn close to 1:1, where mipmaps only blur it.
+            if (!dynamic && glyphUpscale == 1 && pglModernRendering() && glGenerateMipmap != NULL)
+            {
+                glGenerateMipmap(GL_TEXTURE_2D);
+                mipmapped = true;
+            }
         }
 
         valid = true;
@@ -275,6 +317,7 @@ bool pglTexture::Create(int x, int y, int bpp, int alphaDepth, int nMip, pddiTex
     ySize = y;
     nMipMap = nMip;
     type = textureType;
+    dynamic = usageHint != PDDI_USAGE_STATIC;
 
     log2X = fastlog2(xSize);
     log2Y = fastlog2(ySize);
@@ -363,6 +406,7 @@ pglTexture::pglTexture(pglContext* c)
 pglTexture::~pglTexture()
 {
     if(gltexture) glDeleteTextures(1, &gltexture);
+    free(replacement);
 
     for(int i = 0; i < nMipMap+1; i++)
         radMemoryFreeAligned(bits[i]);
@@ -469,3 +513,149 @@ int pglTexture::GetPalette(pddiColour* palette)
 }
 
 
+
+//=============================================================================
+// Texture packs
+//=============================================================================
+namespace
+{
+void Expand565(unsigned value, unsigned char* rgb)
+{
+    const unsigned r = (value >> 11) & 31, g = (value >> 5) & 63, b = value & 31;
+    rgb[0] = static_cast<unsigned char>((r << 3) | (r >> 2));
+    rgb[1] = static_cast<unsigned char>((g << 2) | (g >> 4));
+    rgb[2] = static_cast<unsigned char>((b << 3) | (b >> 2));
+}
+
+// Decodes one 4x4 DXT block into texels[16][4], row by row.
+void DecodeDxtBlock(const unsigned char* block, pddiPixelFormat format, unsigned char texels[16][4])
+{
+    const unsigned char* colourBlock = format == PDDI_PIXEL_DXT1 ? block : block + 8;
+    const unsigned c0 = colourBlock[0] | (colourBlock[1] << 8);
+    const unsigned c1 = colourBlock[2] | (colourBlock[3] << 8);
+
+    unsigned char palette[4][4];
+    Expand565(c0, palette[0]);
+    Expand565(c1, palette[1]);
+    palette[0][3] = palette[1][3] = 255;
+    if (format != PDDI_PIXEL_DXT1 || c0 > c1)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            palette[2][i] = static_cast<unsigned char>((2 * palette[0][i] + palette[1][i]) / 3);
+            palette[3][i] = static_cast<unsigned char>((palette[0][i] + 2 * palette[1][i]) / 3);
+        }
+        palette[2][3] = palette[3][3] = 255;
+    }
+    else
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            palette[2][i] = static_cast<unsigned char>((palette[0][i] + palette[1][i]) / 2);
+            palette[3][i] = 0;
+        }
+        palette[2][3] = 255;
+        palette[3][3] = 0;
+    }
+
+    const unsigned indices = colourBlock[4] | (colourBlock[5] << 8) | (colourBlock[6] << 16) |
+                             (static_cast<unsigned>(colourBlock[7]) << 24);
+    for (int i = 0; i < 16; ++i)
+        memcpy(texels[i], palette[(indices >> (2 * i)) & 3], 4);
+
+    if (format == PDDI_PIXEL_DXT3)
+    {
+        for (int i = 0; i < 16; ++i)
+        {
+            const unsigned nibble = (block[i / 2] >> ((i & 1) * 4)) & 15;
+            texels[i][3] = static_cast<unsigned char>(nibble * 17);
+        }
+    }
+    else if (format == PDDI_PIXEL_DXT5)
+    {
+        unsigned char alphas[8];
+        alphas[0] = block[0];
+        alphas[1] = block[1];
+        if (alphas[0] > alphas[1])
+        {
+            for (int i = 1; i < 7; ++i)
+                alphas[i + 1] = static_cast<unsigned char>(((7 - i) * alphas[0] + i * alphas[1]) / 7);
+        }
+        else
+        {
+            for (int i = 1; i < 5; ++i)
+                alphas[i + 1] = static_cast<unsigned char>(((5 - i) * alphas[0] + i * alphas[1]) / 5);
+            alphas[6] = 0;
+            alphas[7] = 255;
+        }
+        unsigned long long bitsField = 0;
+        for (int i = 0; i < 6; ++i)
+            bitsField |= static_cast<unsigned long long>(block[2 + i]) << (8 * i);
+        for (int i = 0; i < 16; ++i)
+            texels[i][3] = alphas[(bitsField >> (3 * i)) & 7];
+    }
+}
+}
+
+bool pglTexture::ReadImage(unsigned char* rgba) const
+{
+    if (!bits || !bits[0] || xSize <= 0 || ySize <= 0)
+        return false;
+
+    if (lock.format == PDDI_PIXEL_DXT1 || lock.format == PDDI_PIXEL_DXT3 || lock.format == PDDI_PIXEL_DXT5)
+    {
+        const int blockSize = lock.format == PDDI_PIXEL_DXT1 ? 8 : 16;
+        const int blocksWide = (xSize + 3) / 4;
+        const int blocksHigh = (ySize + 3) / 4;
+        const unsigned char* block = reinterpret_cast<const unsigned char*>(bits[0]);
+        unsigned char texels[16][4];
+        for (int by = 0; by < blocksHigh; ++by)
+        {
+            for (int bx = 0; bx < blocksWide; ++bx, block += blockSize)
+            {
+                DecodeDxtBlock(block, lock.format, texels);
+                for (int ty = 0; ty < 4 && by * 4 + ty < ySize; ++ty)
+                    for (int tx = 0; tx < 4 && bx * 4 + tx < xSize; ++tx)
+                        memcpy(rgba + 4 * ((by * 4 + ty) * xSize + bx * 4 + tx), texels[ty * 4 + tx], 4);
+            }
+        }
+        return true;
+    }
+
+    if (lock.depth != 32 || lock.format == PDDI_PIXEL_YUV)
+        return false;
+
+    const unsigned char* source = reinterpret_cast<const unsigned char*>(bits[0]);
+    const size_t count = static_cast<size_t>(xSize) * ySize;
+    const bool hasAlpha = !(lock.format == PDDI_PIXEL_RGB888 || lock.format == PDDI_PIXEL_RGB565 ||
+                            lock.format == PDDI_PIXEL_RGB555);
+    for (size_t i = 0; i < count; ++i, source += 4, rgba += 4)
+    {
+        // The native layout is BGRA in memory; the other is RGBA.
+        rgba[0] = lock.native ? source[2] : source[0];
+        rgba[1] = source[1];
+        rgba[2] = lock.native ? source[0] : source[2];
+        rgba[3] = hasAlpha ? source[3] : 255;
+    }
+    return true;
+}
+
+bool pglTexture::SetReplacement(int width, int height, unsigned char* rgba)
+{
+    if (!rgba || width <= 0 || height <= 0 || dynamic ||
+        width > context->GetMaxTextureDimension() || height > context->GetMaxTextureDimension())
+    {
+        free(rgba);
+        return false;
+    }
+
+    free(replacement);
+    replacement = rgba;
+    replacementWidth = width;
+    replacementHeight = height;
+    replaced = true;
+    upscale2x = false;
+    glyphUpscale = 1;
+    valid = false;
+    return true;
+}

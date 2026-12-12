@@ -520,8 +520,19 @@ void RenderManager::ContextUpdate( unsigned int iElapsedTime )
     END_PROFILE( "Begin Frame" );
 
     // Render Stuff; call your Render shots, Tex.
+    // The world layers draw first. Screen effects are applied once they are
+    // done, before the presentation layer (movies and fades) and the
+    // interface, so those are shown as authored.
+    bool worldDrawn = false;
     for( int i=RenderEnums::numLayers-1; i>-1; i-- )
     {
+        if( i == RenderEnums::PresentationSlot && worldDrawn )
+        {
+            BEGIN_PROFILE( "Screen Effects" );
+            p3d::pddi->PostProcessScene();
+            END_PROFILE( "Screen Effects" );
+        }
+
 #ifdef DEBUGINFO_ENABLED
         // We need to render the debug info just before we render the GUI layer
         //since rendering that layer changes the world matrix.
@@ -535,6 +546,10 @@ void RenderManager::ContextUpdate( unsigned int iElapsedTime )
     BEGIN_PROFILE( "Layers" );
             mpRenderLayers[i]->Render();
     END_PROFILE( "Layers" );
+            if( i >= RenderEnums::LevelSlot )
+            {
+                worldDrawn = true;
+            }
         }
     }
 

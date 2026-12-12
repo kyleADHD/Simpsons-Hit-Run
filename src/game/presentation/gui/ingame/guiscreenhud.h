@@ -172,6 +172,9 @@ private:
     void UpdateEventHandlers( unsigned int elapsedTime );
     void UpdateTimer( unsigned int elapsedTime );
 
+    void AnchorHudToScreenEdges( Scrooby::Page* pPage );
+    static void TranslatePure3dObjects( Scrooby::Drawable* drawable, int x );
+
 #ifdef SRR2_MOVABLE_HUD_MAP
     void UpdateHudMapPosition( unsigned int elapsedTime );
     void MoveHudMap( int x, int y );

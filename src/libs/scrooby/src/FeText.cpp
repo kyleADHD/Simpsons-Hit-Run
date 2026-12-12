@@ -29,6 +29,16 @@
 #include <string.h>
 #include "utility/debugMessages.h"
 
+namespace
+{
+    Scrooby::TextFilter s_textFilter = NULL;
+}
+
+void Scrooby::SetTextFilter( Scrooby::TextFilter filter )
+{
+    s_textFilter = filter;
+}
+
 //===========================================================================
 // Local Constants, Typedefs, and Macros
 //===========================================================================
@@ -544,6 +554,13 @@ void FeText::ResetText()
     {
         m_isDirty = true;
         mBuffer = string;
+    }
+
+    // Applied after the change check above, so mBuffer keeps tracking the
+    // element's own string rather than the filter's scratch buffer.
+    if( string != NULL && s_textFilter != NULL )
+    {
+        string = const_cast<UnicodeChar*>( s_textFilter( string ) );
     }
 
     int length = 0;

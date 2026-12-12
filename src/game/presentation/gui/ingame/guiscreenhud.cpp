@@ -64,6 +64,7 @@
 #include <group.h>
 #include <layer.h>
 #include <page.h>
+#include <owner.h>
 #include <pure3dobject.h>
 #include <screen.h>
 #include <sprite.h>
@@ -440,7 +441,114 @@ MEMTRACK_PUSH_GROUP( "CGUIScreenHud" );
     GetEventManager()->AddListener( this, EVENT_OUTOFCAR_CONDITION_ACTIVE );
     GetEventManager()->AddListener( this, EVENT_OUTOFCAR_CONDITION_INACTIVE );
 
+    this->AnchorHudToScreenEdges( pPage );
+
 MEMTRACK_POP_GROUP("CGUIScreenHud");
+}
+
+//===========================================================================
+// CGuiScreenHud::AnchorHudToScreenEdges
+//===========================================================================
+// Description: On widescreen displays the HUD's foreground layer is scaled
+//              about the centre to keep the 4:3 artwork in proportion,
+//              which leaves corner elements (the radar, for one) inside a
+//              4:3 area in the middle of the screen. Moves top-level HUD
+//              groups that sit wholly in the left or right part of the
+//              layout out to the matching edge of the screen.
+//
+//              Only top-level groups are moved. HUD animations reset the
+//              transforms of the elements inside them, which would undo an
+//              offset applied to those elements directly.
+//
+// Parameters:  pPage - the "Hud" page.
+//
+//===========================================================================
+void
+CGuiScreenHud::AnchorHudToScreenEdges( Scrooby::Page* pPage )
+{
+    if( !CGuiScreen::IsWideScreenDisplay() || pPage == NULL )
+    {
+        return;
+    }
+
+    Scrooby::Layer* pLayer = pPage->GetLayer( "Foreground" );
+    if( pLayer == NULL )
+    {
+        return;
+    }
+
+    const float correction = p3d::display->GetWidescreenCorrectionScale();
+    const int layoutWidth = static_cast<int>( Scrooby::App::GetInstance()->GetScreenWidth() );
+    const int halfWidth = layoutWidth / 2;
+
+    // In layout units the screen spans halfWidth +/- halfWidth / correction,
+    // so this moves an element at the edge of the 4:3 area to the screen edge.
+    const int edgeOffset = static_cast<int>( halfWidth / correction - halfWidth + 0.5f );
+
+    // Elements must lie entirely in the outer 40% of the layout on one side.
+    const int leftLimit = layoutWidth * 2 / 5;
+    const int rightLimit = layoutWidth - leftLimit;
+
+    for( unsigned int i = 0; i < pLayer->Size(); i++ )
+    {
+        Scrooby::Drawable* drawable = pLayer->GetChildDrawable( i );
+        if( drawable == NULL || dynamic_cast<Scrooby::Group*>( drawable ) == NULL )
+        {
+            continue;
+        }
+
+        int xMin = 0, yMin = 0, xMax = 0, yMax = 0;
+        drawable->GetBoundingBox( xMin, yMin, xMax, yMax );
+
+        int direction = 0;
+        if( xMax <= leftLimit )
+        {
+            direction = -1;
+        }
+        else if( xMin >= rightLimit )
+        {
+            direction = 1;
+        }
+
+        if( direction != 0 )
+        {
+            drawable->Translate( direction * edgeOffset, 0 );
+
+            // 3D objects (the radar's map) place their own viewport and
+            // ignore their parents' transforms, so move them separately, in
+            // screen units after the widescreen correction.
+            const int viewOffset = static_cast<int>( edgeOffset * correction + 0.5f );
+            TranslatePure3dObjects( drawable, direction * viewOffset );
+        }
+    }
+}
+
+//===========================================================================
+// CGuiScreenHud::TranslatePure3dObjects
+//===========================================================================
+// Description: Translates every Pure3D object under the drawable.
+//
+//===========================================================================
+void
+CGuiScreenHud::TranslatePure3dObjects( Scrooby::Drawable* drawable, int x )
+{
+    if( Scrooby::Pure3dObject* object = dynamic_cast<Scrooby::Pure3dObject*>( drawable ) )
+    {
+        object->Translate( x, 0 );
+        return;
+    }
+
+    if( Scrooby::Owner* owner = dynamic_cast<Scrooby::Owner*>( drawable ) )
+    {
+        for( unsigned int i = 0; i < owner->Size(); i++ )
+        {
+            Scrooby::Drawable* child = owner->GetChildDrawable( i );
+            if( child != NULL )
+            {
+                TranslatePure3dObjects( child, x );
+            }
+        }
+    }
 }
 
 

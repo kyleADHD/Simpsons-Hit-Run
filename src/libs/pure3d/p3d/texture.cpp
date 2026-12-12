@@ -17,7 +17,15 @@
 #ifdef RAD_WIN32
 #include <pddi/gl/gltex.hpp>
 #include <SDL2/SDL.h>
+#include <libpng16/png.h>
 #include <cstring>
+#include <cstdlib>
+#include <direct.h>
+#include <sys/stat.h>
+
+#ifndef MAX_PATH
+#define MAX_PATH 260
+#endif
 
 namespace
 {
@@ -54,6 +62,196 @@ bool IsWorldTextureArchive(const char* filename)
     const char type = static_cast<char>(section[0] | 0x20);
     return (type == 'z' || type == 'r' || type == 'i') &&
         section[1] >= '0' && section[1] <= '9';
+}
+
+//-----------------------------------------------------------------------------
+// Texture packs
+//-----------------------------------------------------------------------------
+// A texture pack is a folder of PNG images, by default "texturepack" next to
+// the game (SRR2_TEXTURE_PACK names another). As each texture loads, the game
+// looks for
+//
+//     <pack>\<archive>\<texture>.png    e.g. texturepack\homer\homer_m.png
+//     <pack>\<texture>.png              e.g. texturepack\homer_m.png
+//
+// where <archive> is the .p3d file the texture comes from and <texture> is
+// its name with any image extension removed. The first match is drawn in
+// place of the original at whatever size it has, so packs can hold higher
+// resolution copies; sizes need not be powers of two.
+//
+// SRR2_TEXTURE_DUMP=1 writes every texture as it loads to
+// texturedump\<archive>\<texture>.png, the same layout, to start a pack from.
+//
+// Buffers here come from malloc rather than new: the game routes new to
+// fixed-size heaps that are not sized for high resolution images.
+const char* TexturePackRoot()
+{
+    static const char* const root = [] () -> const char* {
+        const char* setting = SDL_getenv("SRR2_TEXTURE_PACK");
+        const char* folder = (setting && *setting) ? setting : "texturepack";
+        struct _stat64 info;
+        if (_stat64(folder, &info) != 0 || !(info.st_mode & _S_IFDIR))
+            return nullptr;
+        SDL_Log("Texture pack: using %s", folder);
+        return folder;
+    }();
+    return root;
+}
+
+bool TextureDumpEnabled()
+{
+    static const bool enabled = [] {
+        const char* setting = SDL_getenv("SRR2_TEXTURE_DUMP");
+        return setting && std::strcmp(setting, "1") == 0;
+    }();
+    return enabled;
+}
+
+bool FileExists(const char* path)
+{
+    struct _stat64 info;
+    return _stat64(path, &info) == 0 && (info.st_mode & _S_IFREG);
+}
+
+// Copies the file name part of an archive path without its extension.
+void ArchiveStem(const char* filename, char* out, size_t size)
+{
+    const char* basename = filename ? filename : "";
+    for (const char* ch = basename; *ch; ++ch)
+    {
+        if (*ch == '/' || *ch == '\\' || *ch == ':')
+            basename = ch + 1;
+    }
+    SDL_strlcpy(out, basename, size);
+    if (char* dot = std::strrchr(out, '.'))
+        *dot = '\0';
+    if (!*out)
+        SDL_strlcpy(out, "unknown", size);
+}
+
+// Turns a texture name into a file name: drops an image extension and
+// replaces characters Windows does not allow in file names.
+void TextureFileStem(const char* name, char* out, size_t size)
+{
+    SDL_strlcpy(out, name, size);
+    if (char* dot = std::strrchr(out, '.'))
+    {
+        static const char* const extensions[] = { ".bmp", ".tga", ".png", ".dds", ".jpg", ".tif", ".psd" };
+        for (const char* extension : extensions)
+        {
+            if (_stricmp(dot, extension) == 0)
+            {
+                *dot = '\0';
+                break;
+            }
+        }
+    }
+    for (char* ch = out; *ch; ++ch)
+    {
+        if (std::strchr("<>:\"/\\|?*", *ch) || static_cast<unsigned char>(*ch) < 32)
+            *ch = '_';
+    }
+    if (!*out)
+        SDL_strlcpy(out, "unnamed", size);
+}
+
+// Loads a PNG as 8-bit RGBA, bottom row first. Returns a malloc'd buffer.
+unsigned char* ReadPng(const char* path, int& width, int& height)
+{
+    png_image image = {};
+    image.version = PNG_IMAGE_VERSION;
+    if (!png_image_begin_read_from_file(&image, path))
+    {
+        SDL_Log("Texture pack: could not read %s: %s", path, image.message);
+        return nullptr;
+    }
+    image.format = PNG_FORMAT_RGBA;
+    const size_t stride = PNG_IMAGE_ROW_STRIDE(image);
+    unsigned char* pixels = static_cast<unsigned char*>(malloc(PNG_IMAGE_BUFFER_SIZE(image, stride)));
+    // A negative stride stores the rows bottom-up, as OpenGL expects them.
+    if (!pixels || !png_image_finish_read(&image, nullptr, pixels, -static_cast<png_int_32>(stride), nullptr))
+    {
+        SDL_Log("Texture pack: could not decode %s: %s", path, image.message);
+        png_image_free(&image);
+        free(pixels);
+        return nullptr;
+    }
+    width = static_cast<int>(image.width);
+    height = static_cast<int>(image.height);
+    return pixels;
+}
+
+void DumpTexture(pglTexture& texture, const char* archive, const char* stem)
+{
+    char path[MAX_PATH];
+    SDL_snprintf(path, sizeof(path), "texturedump\\%s\\%s.png", archive, stem);
+    if (FileExists(path))
+        return;
+
+    const int width = texture.GetWidth();
+    const int height = texture.GetHeight();
+    unsigned char* pixels = static_cast<unsigned char*>(malloc(static_cast<size_t>(width) * height * 4));
+    if (!pixels || !texture.ReadImage(pixels))
+    {
+        free(pixels);
+        return;
+    }
+
+    char folder[MAX_PATH];
+    _mkdir("texturedump");
+    SDL_snprintf(folder, sizeof(folder), "texturedump\\%s", archive);
+    _mkdir(folder);
+
+    png_image image = {};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = static_cast<png_uint_32>(width);
+    image.height = static_cast<png_uint_32>(height);
+    image.format = PNG_FORMAT_RGBA;
+    if (!png_image_write_to_file(&image, path, 0, pixels, -width * 4, nullptr))
+        SDL_Log("Texture dump: could not write %s: %s", path, image.message);
+    free(pixels);
+}
+
+void ApplyTexturePack(pglTexture& texture, const char* name, const char* archivePath)
+{
+    const char* root = TexturePackRoot();
+    const bool dump = TextureDumpEnabled();
+    if (!root && !dump)
+        return;
+
+    char archive[128], stem[128];
+    ArchiveStem(archivePath, archive, sizeof(archive));
+    TextureFileStem(name, stem, sizeof(stem));
+
+    if (dump)
+        DumpTexture(texture, archive, stem);
+    if (!root)
+        return;
+
+    char path[MAX_PATH];
+    SDL_snprintf(path, sizeof(path), "%s\\%s\\%s.png", root, archive, stem);
+    if (!FileExists(path))
+    {
+        SDL_snprintf(path, sizeof(path), "%s\\%s.png", root, stem);
+        if (!FileExists(path))
+            return;
+    }
+
+    int width = 0, height = 0;
+    unsigned char* pixels = ReadPng(path, width, height);
+    if (!pixels)
+        return;
+
+    const int originalWidth = texture.GetWidth();
+    const int originalHeight = texture.GetHeight();
+    if (width * originalHeight != height * originalWidth)
+        SDL_Log("Texture pack: %s is %dx%d but the original is %dx%d; it will be stretched",
+                path, width, height, originalWidth, originalHeight);
+
+    if (texture.SetReplacement(width, height, pixels))
+        SDL_Log("Texture pack: %s (%dx%d, was %dx%d)", path, width, height, originalWidth, originalHeight);
+    else
+        SDL_Log("Texture pack: %s is too large for this graphics card (%dx%d)", path, width, height);
 }
 }
 #endif
@@ -263,6 +461,12 @@ tTexture* tTextureLoader::LoadTexture(tChunkFile* f)
         texture->SetName(name);
         texture->SetPriority(priority);
 #ifdef RAD_WIN32
+        if (image && !volume && usage == PDDI_USAGE_STATIC)
+        {
+            if (auto* glTexture = dynamic_cast<pglTexture*>(texture->GetTexture()))
+                ApplyTexturePack(*glTexture, name, f->GetFilename());
+        }
+
         static const bool upscaleWorld = [] {
             const char* setting = SDL_getenv("SRR2_TEXTURE_UPSCALE");
             return setting && std::strcmp(setting, "2") == 0;

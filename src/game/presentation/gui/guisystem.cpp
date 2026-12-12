@@ -51,6 +51,9 @@
 #include <sprite.h>
 #include <text.h>
 #include <feloaders.h>
+#ifdef RAD_WIN32
+#include <input/controllerprompts.h>
+#endif
 
 // Static pointer to instance of singleton.
 CGuiSystem* CGuiSystem::spInstance = NULL;
@@ -434,6 +437,12 @@ MEMTRACK_PUSH_GROUP( "CGUISystem" );
     // current language
     //
     FeTextBibleLoader::SetOnlyLoadCurrentLanguage( true );
+
+#ifdef RAD_WIN32
+    // show gamepad buttons in prompts while a gamepad is in use
+    //
+    ControllerPrompts::Install();
+#endif
 
 #if defined( PAL ) && defined( RAD_UWP ) && !defined( RAD_RELEASE )
     // TC: disable this for Xbox non-release PAL builds so that I can

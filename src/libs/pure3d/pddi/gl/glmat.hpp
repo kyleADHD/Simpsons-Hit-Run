@@ -86,8 +86,22 @@ public:
     int  CountDevPasses(void);
     void SetDevPass(unsigned);
 
+    // Lit, opaque surfaces without alpha cut-outs: the ones that take a
+    // cartoon outline. Alpha-tested materials (foliage, decals) and
+    // see-through ones would outline invisible edges. Characters use
+    // two-sided materials with alpha blending left on (for fading in and
+    // out) at full material alpha, so those are included; the outline pass
+    // sets its own culling.
+    bool WantsOutline() const
+    {
+        const pglTextureEnv& env = texEnv[0];
+        const bool opaque = env.alphaBlendMode == PDDI_BLEND_NONE ||
+                            ( env.alphaBlendMode == PDDI_BLEND_ALPHA && env.diffuse.Alpha() == 255 );
+        return env.lit && opaque && !env.alphaTest;
+    }
+
 private:
-   
+
     pglContext* context;
     int pass;
     pglTextureEnv texEnv[pglMaxPasses];

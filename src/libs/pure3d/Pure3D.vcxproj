@@ -788,6 +788,7 @@
     <ClCompile Include="pddi\gl\gldev.cpp" />
     <ClCompile Include="pddi\gl\glmat.cpp" />
     <ClCompile Include="pddi\gl\gltex.cpp" />
+    <ClCompile Include="pddi\gl\glshader.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="constants\atenum.hpp" />

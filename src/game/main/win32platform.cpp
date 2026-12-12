@@ -299,9 +299,38 @@ bool Win32Platform::InitializeWindow()
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 
+    // On Windows the pixel format is chosen when the window is created, so
+    // the depth, stencil and multisample sizes must be set now. Set later
+    // (as pglDisplay::InitDisplay also does) they have no effect, which left
+    // the game on SDL's default 16-bit depth buffer.
+    //
+    // SRR2_MSAA=0, 2, 4 or 8 sets the anti-aliasing samples; the default is 4.
+    int msaaSamples = 4;
+    if( const char* msaa = SDL_getenv( "SRR2_MSAA" ) )
+    {
+        msaaSamples = SDL_atoi( msaa );
+        if( msaaSamples != 0 && msaaSamples != 2 && msaaSamples != 4 && msaaSamples != 8 )
+        {
+            msaaSamples = 4;
+        }
+    }
+    SDL_GL_SetAttribute( SDL_GL_DEPTH_SIZE, 24 );
+    SDL_GL_SetAttribute( SDL_GL_STENCIL_SIZE, 8 );
+    SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, msaaSamples > 0 ? 1 : 0 );
+    SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, msaaSamples );
+
     int w, h;
     TranslateResolution( StartingResolution, w, h );
     mWnd = SDL_CreateWindow( ApplicationName, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_OPENGL );
+
+    // Fall back to no anti-aliasing if the driver has no matching format.
+    if( mWnd == NULL && msaaSamples > 0 )
+    {
+        SDL_Log( "No %dx multisample pixel format (%s); continuing without anti-aliasing", msaaSamples, SDL_GetError() );
+        SDL_GL_SetAttribute( SDL_GL_MULTISAMPLEBUFFERS, 0 );
+        SDL_GL_SetAttribute( SDL_GL_MULTISAMPLESAMPLES, 0 );
+        mWnd = SDL_CreateWindow( ApplicationName, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, SDL_WINDOW_OPENGL );
+    }
 
     rAssert(mWnd != NULL);
 

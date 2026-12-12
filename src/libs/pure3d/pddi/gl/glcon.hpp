@@ -27,6 +27,7 @@ public :
     // frame synchronisation
     void BeginFrame();
     void EndFrame();
+    void PostProcessScene();
 
     // buffer clearing
     void Clear(unsigned bufferMask);
@@ -142,6 +143,13 @@ public:
     void SetMemImageParam(unsigned param, unsigned value) { /**/ }
 
     void Display(void);
+
+    // Triangle geometry with normals, which the outline pass can inflate.
+    bool CanOutline() const
+    {
+        return normal != NULL && (vertexType & PDDI_V_NORMAL) &&
+               (primType == PDDI_PRIM_TRIANGLES || primType == PDDI_PRIM_TRISTRIP);
+    }
 
 protected:
     friend class pglPrimBufferStream;

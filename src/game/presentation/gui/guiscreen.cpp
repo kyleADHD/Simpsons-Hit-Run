@@ -60,7 +60,6 @@ const float DEFAULT_SCREEN_ZOOM_TIME = 250.0f;  // in msec
 const float DEFAULT_SCREEN_SLIDE_TIME = 250.0f; // in msec
 const float DEFAULT_IRIS_WIPE_SPEED = 0.5f;
 
-const float WIDE_SCREEN_CORRECTION_SCALE = (4.0f / 3.0f) * (9.0f / 16.0f);
 
 const char* ACCEPT_PAGES[] =
 {
@@ -840,7 +839,7 @@ CGuiScreen::ApplyWideScreenCorrectionScale( Scrooby::Drawable* drawable )
 
     rAssert( drawable != NULL );
     drawable->Translate( -screenWidthBy2, 0 );
-    drawable->Scale( WIDE_SCREEN_CORRECTION_SCALE, 1.0f, 1.0f );
+    drawable->Scale( p3d::display->GetWidescreenCorrectionScale(), 1.0f, 1.0f );
     drawable->Translate( screenWidthBy2, 0 );
 }
 

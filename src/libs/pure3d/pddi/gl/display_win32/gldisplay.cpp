@@ -5,12 +5,66 @@
 #include <pddi/gl/gl.hpp>
 #include <pddi/gl/glcon.hpp>
 #include <pddi/gl/gldisplay.hpp>
+#include <pddi/gl/glshader.hpp>
 #include <pddi/base/debug.hpp>
 #include <SDL2/SDL.h>
 
 #include<stdio.h>
 #include<string.h>
 #include<math.h>
+
+#ifdef RAD_WIN32
+#include <windows.h>
+#include <libpng16/png.h>
+#include <ctime>
+#include <filesystem>
+#include <vector>
+
+namespace
+{
+// F12 saves the frame about to be presented to screenshots\SRR2_<time>.png
+// next to the game. Reading the back buffer before the swap captures what
+// the game drew, which screen capture tools can miss when a borderless
+// window is presented directly to the display.
+void SaveScreenshotPng( int width, int height )
+{
+    if( width <= 0 || height <= 0 )
+    {
+        return;
+    }
+
+    std::vector<unsigned char> pixels( static_cast<size_t>( width ) * height * 3 );
+    glPixelStorei( GL_PACK_ALIGNMENT, 1 );
+    glReadBuffer( GL_BACK );
+    glReadPixels( 0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data() );
+
+    std::error_code error;
+    std::filesystem::create_directories( "screenshots", error );
+
+    char path[ 64 ];
+    const std::time_t now = std::time( nullptr );
+    std::tm local = {};
+    localtime_s( &local, &now );
+    std::strftime( path, sizeof( path ), "screenshots\\SRR2_%Y%m%d_%H%M%S.png", &local );
+
+    png_image image = {};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = static_cast<png_uint_32>( width );
+    image.height = static_cast<png_uint_32>( height );
+    image.format = PNG_FORMAT_RGB;
+    // A negative stride writes the rows bottom-up, which flips OpenGL's
+    // bottom-left origin to the PNG's top-left.
+    if( png_image_write_to_file( &image, path, 0, pixels.data(), -width * 3, nullptr ) )
+    {
+        SDL_Log( "Saved screenshot %s (%dx%d)", path, width, height );
+    }
+    else
+    {
+        SDL_Log( "Could not save screenshot %s: %s", path, image.message );
+    }
+}
+}
+#endif
 
 bool pglDisplay::CheckExtension( const char *extName )
 {
@@ -240,6 +294,16 @@ bool pglDisplay ::InitDisplay(const pddiDisplayInit* init)
 
     SDL_Log("OpenGL - Vendor: %s, Renderer: %s, Version: %s",glVendor,glRenderer,glVersion);
 
+    {
+        int depthBits = 0, stencilBits = 0, samples = 0;
+        SDL_GL_GetAttribute(SDL_GL_DEPTH_SIZE, &depthBits);
+        SDL_GL_GetAttribute(SDL_GL_STENCIL_SIZE, &stencilBits);
+        SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &samples);
+        SDL_Log("OpenGL - Depth: %d bits, Stencil: %d bits, MSAA: %dx", depthBits, stencilBits, samples);
+        if (samples > 0)
+            glEnable(GL_MULTISAMPLE);
+    }
+
 #if defined RAD_DEBUG
     glEnable(GL_DEBUG_OUTPUT);
     glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
@@ -326,6 +390,60 @@ void pglDisplay::SetGamma(float r, float g, float b)
 
 void pglDisplay::SwapBuffers(void)
 {
+#ifdef RAD_WIN32
+    static bool screenshotKeyWasDown = false;
+    const bool screenshotKeyDown = ( ::GetAsyncKeyState( VK_F12 ) & 0x8000 ) != 0;
+    if( screenshotKeyDown && !screenshotKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        SaveScreenshotPng( winWidth, winHeight );
+    }
+    screenshotKeyWasDown = screenshotKeyDown;
+
+    // F11 switches between the modern and classic renderers.
+    static bool rendererKeyWasDown = false;
+    const bool rendererKeyDown = ( ::GetAsyncKeyState( VK_F11 ) & 0x8000 ) != 0;
+    if( rendererKeyDown && !rendererKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglToggleModernRendering();
+    }
+    rendererKeyWasDown = rendererKeyDown;
+
+    // F10 switches cartoon outlines.
+    static bool outlineKeyWasDown = false;
+    const bool outlineKeyDown = ( ::GetAsyncKeyState( VK_F10 ) & 0x8000 ) != 0;
+    if( outlineKeyDown && !outlineKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglToggleOutlines();
+    }
+    outlineKeyWasDown = outlineKeyDown;
+
+    // F9 switches cel shading.
+    static bool celKeyWasDown = false;
+    const bool celKeyDown = ( ::GetAsyncKeyState( VK_F9 ) & 0x8000 ) != 0;
+    if( celKeyDown && !celKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglToggleCelShading();
+    }
+    celKeyWasDown = celKeyDown;
+
+    // F8 switches per-pixel and per-vertex lighting.
+    static bool lightingKeyWasDown = false;
+    const bool lightingKeyDown = ( ::GetAsyncKeyState( VK_F8 ) & 0x8000 ) != 0;
+    if( lightingKeyDown && !lightingKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglTogglePerVertexLighting();
+    }
+    lightingKeyWasDown = lightingKeyDown;
+
+    // F7 cycles the screen effects: on, split screen, off.
+    static bool postKeyWasDown = false;
+    const bool postKeyDown = ( ::GetAsyncKeyState( VK_F7 ) & 0x8000 ) != 0;
+    if( postKeyDown && !postKeyWasDown && ( SDL_GetWindowFlags( win ) & SDL_WINDOW_INPUT_FOCUS ) )
+    {
+        pglTogglePostProcessing();
+    }
+    postKeyWasDown = postKeyDown;
+#endif
     SDL_GL_SwapWindow(win);
     reset = false;
 }
