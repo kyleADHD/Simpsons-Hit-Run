@@ -402,6 +402,10 @@ protected: // METHODS
     virtual void UpdateDesiredDirAndSpeed( const rmt::Vector& dir );
     virtual void UpdateFootPlant( void );
     void UpdatePuppet( float timeins );
+
+    // Tilts the drawn body into turns from the character's sideways
+    // acceleration, like a runner leaning into a curve. Visual only.
+    void UpdateBank( float timeins );
     void UpdateGroundPlane( float timeins );
     // Is the character allowed to move?
     bool IsMovementLocked()                 { return m_IsBeingShocked; }
@@ -606,6 +610,13 @@ private: // MEMBERS
     bool mIsInSubstep;
 
     rmt::Vector mLean;
+
+    // Banking into turns (see UpdateBank): the drawn body's up direction,
+    // the eased sideways acceleration it comes from, and last frame's
+    // ground velocity.
+    rmt::Vector mBankUp;
+    rmt::Vector mBankLateral;
+    rmt::Vector mBankLastVelocity;
 
     bool mIsLisa;
     bool mIsMarge;

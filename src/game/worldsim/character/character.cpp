@@ -1,3 +1,5 @@
+#include <SDL2/SDL.h>
+#include <math.h>
 #include <worldsim/character/character.h>
 
 #include <choreo/animation.hpp>
@@ -380,6 +382,9 @@ mRole(ROLE_UNKNOWN),
 mScale(1.0f),
 mIsInSubstep(true),
 mLean(0.0f, 1.0f, 0.0f),
+mBankUp(0.0f, 1.0f, 0.0f),
+mBankLateral(0.0f, 0.0f, 0.0f),
+mBankLastVelocity(0.0f, 0.0f, 0.0f),
 mIsLisa(false),
 mIsMarge(false),
 mManaged(false)
@@ -1874,6 +1879,76 @@ Return:         void
 void Character::UpdateRoot( float timeins )
 {
     OnUpdateRoot( timeins );
+    UpdateBank( timeins );
+}
+
+/*
+==============================================================================
+Character::UpdateBank
+==============================================================================
+Description:    Tilts the drawn body into turns, the way a runner leans into
+                a curve: the up direction tips towards the sideways
+                (centripetal) acceleration. Speeding up and slowing down do
+                not tilt. Only the drawn pose changes; collision and the
+                lean the game checks (mLean) are untouched.
+
+                SRR2_LEAN=0 turns it off.
+
+Parameters:     ( float timeins )
+
+Return:         void 
+
+=============================================================================
+*/
+void Character::UpdateBank( float timeins )
+{
+    static const bool enabled = [] {
+        const char* setting = SDL_getenv( "SRR2_LEAN" );
+        return !( setting && SDL_strcmp( setting, "0" ) == 0 );
+    }();
+
+    rmt::Vector velocity( 0.0f, 0.0f, 0.0f );
+    if( enabled && !IsInCar() && mpPuppet != NULL )
+    {
+        velocity = GetLocoVelocity();
+        velocity.y = 0.0f;
+    }
+
+    rmt::Vector lateral( 0.0f, 0.0f, 0.0f );
+    const float speed = velocity.Magnitude();
+    if( timeins > 0.0001f && speed > 0.5f )
+    {
+        rmt::Vector acceleration;
+        acceleration.Sub( velocity, mBankLastVelocity );
+        acceleration.Scale( 1.0f / timeins );
+
+        // Keep only the part across the direction of travel.
+        rmt::Vector forward = velocity;
+        forward.Scale( 1.0f / speed );
+        const float along = acceleration.x * forward.x + acceleration.z * forward.z;
+        lateral.Set( acceleration.x - forward.x * along, 0.0f, acceleration.z - forward.z * along );
+    }
+    mBankLastVelocity = velocity;
+
+    // Eased over about a tenth of a second, so a single odd frame (a bump,
+    // a reset) does not jolt the body.
+    const float blend = timeins > 0.0f ? 1.0f - expf( -timeins / 0.12f ) : 0.0f;
+    mBankLateral.x += ( lateral.x - mBankLateral.x ) * blend;
+    mBankLateral.z += ( lateral.z - mBankLateral.z ) * blend;
+
+    // A real runner banks by atan(acceleration / g); a third of that reads
+    // as lively without looking like the character is falling over. At
+    // most about 10 degrees.
+    rmt::Vector tilt = mBankLateral;
+    tilt.Scale( 0.35f / 9.81f );
+    const float maxTilt = 0.176f;
+    const float amount = tilt.Magnitude();
+    if( amount > maxTilt )
+    {
+        tilt.Scale( maxTilt / amount );
+    }
+    mBankUp.Set( tilt.x, 1.0f, tilt.z );
+    mBankUp.Normalize();
 }
 
 /*
@@ -4914,10 +4989,42 @@ void Character::Display(void)
     
     bool shouldScale = mScale != 1.0f;
 
+    // Bank into turns (UpdateBank): rotate the pose about the root so the
+    // body's up direction becomes mBankUp. Rodrigues' formula, with each row
+    // the rotated basis vector, as rmt matrices transform row vectors.
+    rmt::Matrix bank;
+    bank.Identity();
+    const bool banked = mBankUp.y < 0.99999f;
+    if( banked )
+    {
+        const rmt::Vector up( 0.0f, 1.0f, 0.0f );
+        rmt::Vector axis;
+        axis.CrossProduct( up, mBankUp );
+        const float sine = axis.Magnitude();
+        const float cosine = mBankUp.y;
+        axis.Scale( 1.0f / sine );
+        for( int row = 0; row < 3; ++row )
+        {
+            rmt::Vector basis( row == 0 ? 1.0f : 0.0f, row == 1 ? 1.0f : 0.0f, row == 2 ? 1.0f : 0.0f );
+            rmt::Vector across;
+            across.CrossProduct( axis, basis );
+            const float along = axis.DotProduct( basis ) * ( 1.0f - cosine );
+            bank.m[ row ][ 0 ] = basis.x * cosine + across.x * sine + axis.x * along;
+            bank.m[ row ][ 1 ] = basis.y * cosine + across.y * sine + axis.y * along;
+            bank.m[ row ][ 2 ] = basis.z * cosine + across.z * sine + axis.z * along;
+        }
+    }
+
     for(int i = 0; i < pose->GetNumJoint(); i++)
     {
         rmt::Matrix tmp;
         tmp.Mult(pose->GetJoint(i)->worldMatrix, backToTheOrigin);
+        if( banked )
+        {
+            rmt::Matrix tilted;
+            tilted.Mult( tmp, bank );
+            tmp = tilted;
+        }
         if(shouldScale)
         {
             rmt::Matrix scale;

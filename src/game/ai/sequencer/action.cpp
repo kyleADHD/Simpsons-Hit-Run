@@ -189,18 +189,19 @@ Return:         float
 */
 float WalkerLocomotionAction::SolveActualDir( float fDesiredDir, float timeins )
 {
-    // Damping function.
+    // Damping function. Exact exponential: the same turn at any frame rate,
+    // and no overshoot when a frame runs long (rate * time could pass 1).
     //
     float rotateDelta = choreo::GetSmallestArc( mpCharacter->GetFacingDir( ), fDesiredDir );
     
     float newRatio;
     if ( mpCharacter->IsTurbo() )
     {
-        newRatio = CharacterTune::sfTurboRotateRate * timeins;
+        newRatio = 1.0f - expf( -CharacterTune::sfTurboRotateRate * timeins );
     }
     else
     {
-        newRatio = CharacterTune::sfLocoRotateRate * timeins;
+        newRatio = 1.0f - expf( -CharacterTune::sfLocoRotateRate * timeins );
     }
     float oldRatio = 1.0f - newRatio;
     float newDir = ( mpCharacter->GetFacingDir( ) * oldRatio ) + ( ( mpCharacter->GetFacingDir( ) + rotateDelta ) * newRatio );
@@ -1840,7 +1841,9 @@ float JumpAction::SolveActualDir( float fDesiredDir, float timeins )
     // Damping function.
     //
     float rotateDelta = choreo::GetSmallestArc( mpCharacter->GetFacingDir( ), fDesiredDir );
-    float newRatio = CharacterTune::sfAirRotateRate * timeins;
+    // Exact exponential: the same turn at any frame rate, and no overshoot
+    // when a frame runs long (rate * time could pass 1 and spin past).
+    float newRatio = 1.0f - expf( -CharacterTune::sfAirRotateRate * timeins );
     float oldRatio = 1.0f - newRatio;
     float newDir = ( mpCharacter->GetFacingDir( ) * oldRatio ) + ( ( mpCharacter->GetFacingDir( ) + rotateDelta ) * newRatio );
 
