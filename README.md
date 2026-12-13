@@ -56,6 +56,10 @@ In game, **Options → Display → Graphics** picks a preset and applies it at o
 
 Press **F12** in game to save a screenshot to `screenshots\` in the game directory.
 
+### Attack combo
+
+On foot, attack strings into a combo: punch, punch, then a kick finisher that hits 1.6 times as hard. A press during a strike is remembered and plays as soon as the strike ends. If you wait more than 0.45 seconds after a strike, the combo starts again from a punch. Two quick presses from a standing start still roll. The mouse attack on the ground uses the same combo as the gamepad; in the air it is still the stomp.
+
 ### Nitro boost
 
 Every car in the main game has a nitro boost: **Left Ctrl** on the keyboard, or **A** on a gamepad. Each press spends one of three charges for a second of extra push along the car's facing. The boost only pushes while the wheels are on the ground and stops adding speed at 1.45 times the car's top speed. Charges refill at one every 10 seconds, and the camera widens slightly while a boost is on. Three bars at the bottom centre of the screen show the charges while you drive: a full charge is bright orange, a refilling one fills in dim amber, and ready charges turn near white during a boost. **Drift bursts:** hold the handbrake while the car slides at speed, angled between about 12° and 80° from where it is going, then let go of the handbrake. Slides of 0.6, 1.3 and 2.2 seconds give bursts of 0.3, 0.6 and 0.9 seconds of the same push, at no cost in charges. A slide that straightens out for more than a quarter of a second, or ends with the handbrake still held, gives nothing. Super Sprint keeps its own nitro on the horn.

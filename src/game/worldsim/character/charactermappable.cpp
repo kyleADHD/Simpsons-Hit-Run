@@ -181,7 +181,15 @@ void BipedCharacterMappable::OnButtonDown( int controllerId, int buttonId, const
         }
     case CharacterController::Attack:
         {
+#ifdef RAD_WIN32
+            // On the ground the mouse attack joins the punch-punch-kick combo,
+            // like the gamepad's; in the air it stays the stomp.
+            CharacterController* controller = GetCharacterController();
+            const bool jumping = controller->GetCharacter()->GetJumpLocomotionAction()->IsRunning();
+            controller->SetIntention( jumping ? CharacterController::Attack : CharacterController::GamepadAttack );
+#else
             GetCharacterController()->SetIntention( CharacterController::Attack );
+#endif
             break;
         }
 #ifdef RAD_WIN32

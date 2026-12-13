@@ -307,6 +307,8 @@ public: // MEMBERS
     float GetYAdjust();
 
     void Kick();
+    // Scales the force of the next Kick or Punch only (attack combo finishers).
+    void SetNextStrikeScale( float scale ) { mNextStrikeScale = scale; }
 #ifdef RAD_WIN32
     void Punch();
 #endif
@@ -564,6 +566,7 @@ private: // MEMBERS
     // scaled character model, this value is to adjust the difference between
     // the character model root and the npd skeleton root. Can be +ve or -ve
     float mYAdjust;
+    float mNextStrikeScale = 1.0f;
 
     bool mbBusy;
 

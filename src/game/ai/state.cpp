@@ -75,7 +75,7 @@ namespace CharacterAi
 // Global Data, Local Data, Local Classes
 //
 //******************************************************************************
-const int MAX_CLASS_SIZE = 32; // bytes.
+const int MAX_CLASS_SIZE = 64; // bytes; Loco carries the attack combo state on Windows.
 static_assert( sizeof(Loco) <= MAX_CLASS_SIZE );
 FBMemoryPool State::sMemoryPool( MAX_CLASS_SIZE, 32, GMA_LEVEL_OTHER );
 
@@ -878,42 +878,93 @@ void Loco::SequenceAction( void )
     mpCharacter->SetSimpleLoco(true);
 }
 
+#ifdef RAD_WIN32
+void Loco::StartComboStrike( unsigned now )
+{
+    // Punch, punch, then a kick that hits 1.6 times as hard.
+    constexpr float finisherScale = 1.6f;
+    CharacterController* controller = mpCharacter->GetController();
+    if( mComboStep >= 2 )
+    {
+        mpCharacter->SetNextStrikeScale( finisherScale );
+        controller->SetIntention( CharacterController::Attack );
+    }
+    else
+    {
+        controller->SetIntention( CharacterController::Punch );
+    }
+    mComboStep = ( mComboStep + 1 ) % 3;
+    mStriking = true;
+    mStrikeStartedAt = now;
+}
+#endif
+
 void Loco::Update( float timeins )
 {
 #ifdef RAD_WIN32
     constexpr unsigned doubleTapWindowMs = 220;
+    constexpr unsigned comboWindowMs = 450;
+    constexpr unsigned minimumStrikeMs = 80;
     CharacterController* controller = mpCharacter->GetController();
     const unsigned now = radTimeGetMilliseconds();
     const auto intention = controller->GetIntention();
+    const bool busy = mpCharacter->GetActionController()->IsBusy();
+
+    // Note when the current strike has finished playing.
+    if( mStriking && !busy && now - mStrikeStartedAt > minimumStrikeMs )
+    {
+        mStriking = false;
+        mStrikeEndedAt = now;
+    }
+    const bool inCombo = mStriking || ( mComboStep > 0 && now - mStrikeEndedAt <= comboWindowMs );
+    if( !inCombo && !mAttackBuffered )
+    {
+        mComboStep = 0;
+    }
 
     if( intention == CharacterController::GamepadAttack )
     {
-        if( mAttackPending && now - mAttackPressedAt <= doubleTapWindowMs )
+        if( inCombo )
         {
+            // Mid-combo: remember the press for when this strike ends.
+            mAttackBuffered = true;
+            controller->ClearIntention();
+        }
+        else if( mAttackPending && now - mAttackPressedAt <= doubleTapWindowMs )
+        {
+            // Two quick presses from a standing start: roll.
             mAttackPending = false;
             controller->SetIntention( CharacterController::Roll );
             return;
         }
-
-        if( mAttackPending && !mpCharacter->GetActionController()->IsBusy() )
-        {
-            controller->SetIntention( mPunchNext ? CharacterController::Punch : CharacterController::Attack );
-            mPunchNext = !mPunchNext;
-        }
         else
         {
+            // First press: wait out the double-tap window before striking.
             controller->ClearIntention();
+            mAttackPressedAt = now;
+            mAttackPending = true;
         }
-
-        mAttackPressedAt = now;
-        mAttackPending = true;
+        return;
     }
-    else if( mAttackPending && now - mAttackPressedAt > doubleTapWindowMs &&
-             intention == CharacterController::NONE && !mpCharacter->GetActionController()->IsBusy() )
+
+    if( intention != CharacterController::NONE || busy )
+    {
+        return;
+    }
+    if( mAttackPending && now - mAttackPressedAt > doubleTapWindowMs )
     {
         mAttackPending = false;
-        controller->SetIntention( mPunchNext ? CharacterController::Punch : CharacterController::Attack );
-        mPunchNext = !mPunchNext;
+        mComboStep = 0;
+        StartComboStrike( now );
+    }
+    else if( mAttackBuffered )
+    {
+        mAttackBuffered = false;
+        if( !inCombo )
+        {
+            mComboStep = 0;
+        }
+        StartComboStrike( now );
     }
 #endif
 }

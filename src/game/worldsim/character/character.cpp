@@ -693,13 +693,17 @@ void Character::ResetSpeed( void )
 static rmt::Vector dstart,dend;
 void Character::Kick()
 {
-    Strike( KICK_ANGLE, 0.0f, 1.0f, CharacterTune::sfKickingForce );
+    const float scale = mNextStrikeScale;
+    mNextStrikeScale = 1.0f;
+    Strike( KICK_ANGLE, 0.0f, 1.0f, scale * CharacterTune::sfKickingForce );
 }
 
 #ifdef RAD_WIN32
 void Character::Punch()
 {
-    Strike( 0.0f, 0.75f, 0.0f, 0.65f * CharacterTune::sfKickingForce );
+    const float scale = mNextStrikeScale;
+    mNextStrikeScale = 1.0f;
+    Strike( 0.0f, 0.75f, 0.0f, scale * 0.65f * CharacterTune::sfKickingForce );
 }
 #endif
 

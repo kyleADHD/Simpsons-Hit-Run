@@ -149,7 +149,15 @@ protected:
 #ifdef RAD_WIN32
     unsigned mAttackPressedAt = 0;
     bool mAttackPending = false;
-    bool mPunchNext = true;
+    // Attack combo: punch, punch, kick finisher. A press during a strike is
+    // buffered and continues the combo if the next strike starts within the
+    // combo window after the last one ended.
+    int mComboStep = 0;
+    bool mAttackBuffered = false;
+    bool mStriking = false;
+    unsigned mStrikeStartedAt = 0;
+    unsigned mStrikeEndedAt = 0;
+    void StartComboStrike( unsigned now );
 #endif
 
     virtual void Enter( void );
