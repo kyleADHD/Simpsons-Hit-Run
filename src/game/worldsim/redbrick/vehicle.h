@@ -126,13 +126,16 @@ public:
 
     // Story-mode nitro: up to three charges that refill over time. Pressing
     // the Boost button spends one for a second of extra push along the
-    // car's facing while its wheels are on the ground.
-    void UpdateStoryBoost( bool pressed, float dt );
+    // car's facing while its wheels are on the ground. Sliding with the
+    // handbrake and then letting go gives a shorter, free burst.
+    void UpdateStoryBoost( bool pressed, bool handbrakeHeld, float dt );
     float GetBoostCharges() const { return mBoostCharges; }
     float mBoostCharges;
     float mBoostTimeLeft;
     float mBoostFeel;          // eased 0 to 1, for the camera
     bool mBoostWasPressed;
+    float mDriftTime;          // seconds of the current handbrake slide
+    float mDriftGrace;
 
     // Implements CollisionEntityDSG
     //

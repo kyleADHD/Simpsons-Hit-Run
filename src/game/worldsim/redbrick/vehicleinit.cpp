@@ -295,6 +295,8 @@ Vehicle::Vehicle() :
     mBoostTimeLeft = 0.0f;
     mBoostFeel = 0.0f;
     mBoostWasPressed = false;
+    mDriftTime = 0.0f;
+    mDriftGrace = 0.0f;
     mSecondsTillNextTurbo = 0.0f;
 
     mUsingInCarPhysics = true;

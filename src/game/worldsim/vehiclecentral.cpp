@@ -1560,7 +1560,7 @@ void VehicleCentral::PreSubstepUpdate( float dt )
                 if( ::GetGameplayManager()->GetGameType() != GameplayManager::GT_SUPERSPRINT &&
                     vehicle == GetAvatarManager()->GetAvatarForPlayer(0)->GetVehicle() )
                 {
-                    vehicle->UpdateStoryBoost( vController->GetBoost() > 0.5f, dt );
+                    vehicle->UpdateStoryBoost( vController->GetBoost() > 0.5f, vController->GetHandBrake() > 0.5f, dt );
                     SuperCam::SetBoostAmount( vehicle->mBoostFeel );
                 }
                 

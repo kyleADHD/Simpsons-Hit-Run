@@ -57,7 +57,7 @@ Press **F12** in game to save a screenshot to `screenshots\` in the game directo
 
 ### Nitro boost
 
-Every car in the main game has a nitro boost: **Left Ctrl** on the keyboard, or **A** on a gamepad. Each press spends one of three charges for a second of extra push along the car's facing. The boost only pushes while the wheels are on the ground and stops adding speed at 1.45 times the car's top speed. Charges refill at one every 10 seconds, and the camera widens slightly while a boost is on. Super Sprint keeps its own nitro on the horn. The Boost action is added after all the existing ones, so saved bindings keep their IDs; profiles saved before it existed pick up the default keys.
+Every car in the main game has a nitro boost: **Left Ctrl** on the keyboard, or **A** on a gamepad. Each press spends one of three charges for a second of extra push along the car's facing. The boost only pushes while the wheels are on the ground and stops adding speed at 1.45 times the car's top speed. Charges refill at one every 10 seconds, and the camera widens slightly while a boost is on. **Drift bursts:** hold the handbrake while the car slides at speed, angled between about 12° and 80° from where it is going, then let go of the handbrake. Slides of 0.6, 1.3 and 2.2 seconds give bursts of 0.3, 0.6 and 0.9 seconds of the same push, at no cost in charges. A slide that straightens out for more than a quarter of a second, or ends with the handbrake still held, gives nothing. Super Sprint keeps its own nitro on the horn. The Boost action is added after all the existing ones, so saved bindings keep their IDs; profiles saved before it existed pick up the default keys.
 
 ### Texture packs
 

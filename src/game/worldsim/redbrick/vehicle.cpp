@@ -2189,7 +2189,7 @@ void Vehicle::TurboOnHorn()
 }
 
 
-void Vehicle::UpdateStoryBoost( bool pressed, float dt )
+void Vehicle::UpdateStoryBoost( bool pressed, bool handbrakeHeld, float dt )
 {
     const float MAX_CHARGES = 3.0f;
     const float SECONDS_PER_CHARGE = 10.0f;     // refill time for one charge
@@ -2197,6 +2197,14 @@ void Vehicle::UpdateStoryBoost( bool pressed, float dt )
     const float BOOST_ACCELERATION = 16.0f;     // metres per second squared
     const float BOOST_SPEED_LIMIT = 1.45f;      // times the car's top speed
     const float FEEL_RATE = 6.0f;               // camera easing, per second
+
+    // Drift reward: slide with the handbrake held, then let go.
+    const float DRIFT_MIN_SPEED = 8.0f;         // metres per second
+    const float DRIFT_MIN_COS = 0.978f;         // slip angle above about 12 degrees
+    const float DRIFT_MAX_COS = 0.174f;         // and below about 80 (not spinning out)
+    const float DRIFT_GRACE = 0.25f;            // seconds a slide may straighten out briefly
+    const float DRIFT_TIER_SECONDS[ 3 ] = { 0.6f, 1.3f, 2.2f };
+    const float DRIFT_BOOST_SECONDS = 0.3f;     // per tier
 
     if( mBoostTimeLeft <= 0.0f && mBoostCharges < MAX_CHARGES )
     {
@@ -2212,6 +2220,56 @@ void Vehicle::UpdateStoryBoost( bool pressed, float dt )
         SDL_Log( "Boost: started at %.0f km/h, %.0f charges left", GetSpeedKmh(), rmt::Floor( mBoostCharges ) );
     }
     mBoostWasPressed = pressed;
+
+    // Measure the slide: the angle between where the car points and where
+    // it is going, on the ground plane.
+    // The button itself: the car keeps its handbrake on for a moment after
+    // it is released, which would delay the burst.
+    const bool handbrake = handbrakeHeld;
+    bool sliding = false;
+    if( handbrake && !IsAirborn() && mSpeed > DRIFT_MIN_SPEED )
+    {
+        rmt::Vector velocity = mVelocityCM;
+        rmt::Vector facing = mVehicleFacing;
+        velocity.y = 0.0f;
+        facing.y = 0.0f;
+        const float lengths = velocity.Magnitude() * facing.Magnitude();
+        if( lengths > 0.0001f )
+        {
+            const float cosine = velocity.DotProduct( facing ) / lengths;
+            sliding = cosine < DRIFT_MIN_COS && cosine > DRIFT_MAX_COS;
+        }
+    }
+
+    if( sliding )
+    {
+        mDriftTime += dt;
+        mDriftGrace = DRIFT_GRACE;
+    }
+    else if( mDriftTime > 0.0f )
+    {
+        mDriftGrace -= dt;
+        if( !handbrake )
+        {
+            // Let go: the longer the slide, the bigger the burst.
+            int tier = 0;
+            while( tier < 3 && mDriftTime >= DRIFT_TIER_SECONDS[ tier ] )
+            {
+                ++tier;
+            }
+            if( tier > 0 )
+            {
+                mBoostTimeLeft = rmt::Max( mBoostTimeLeft, DRIFT_BOOST_SECONDS * tier );
+                SDL_Log( "Drift: %.1f s slide, level %d boost at %.0f km/h", mDriftTime, tier, GetSpeedKmh() );
+            }
+            mDriftTime = 0.0f;
+        }
+        else if( mDriftGrace <= 0.0f )
+        {
+            // The slide ended with the handbrake still on: no reward.
+            mDriftTime = 0.0f;
+        }
+    }
 
     const bool boosting = mBoostTimeLeft > 0.0f;
     if( boosting )
