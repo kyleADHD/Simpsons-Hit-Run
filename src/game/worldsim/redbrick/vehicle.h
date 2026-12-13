@@ -137,6 +137,13 @@ public:
     float mDriftTime;          // seconds of the current handbrake slide
     float mDriftGrace;
 
+    // Air control: with all four wheels off the ground, steering turns the
+    // car and pitch tips its nose, to line up a landing. steer is -1 (left)
+    // to 1 (right); pitch is -1 (nose up) to 1 (nose down).
+    void UpdateAirControl( float steer, float pitch, float dt );
+    float mAirControlTime;     // seconds airborne
+    float mAirYawSign;         // which way steering turns the car, learned on the ground; 0 until known
+
     // Implements CollisionEntityDSG
     //
     virtual sim::Solving_Answer PreReactToCollision( sim::SimState* pCollidedObj, sim::Collision& inCollision );

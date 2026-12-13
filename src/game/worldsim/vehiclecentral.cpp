@@ -1481,6 +1481,10 @@ void VehicleCentral::PreSubstepUpdate( float dt )
                     right = vController->GetSteerRight( );
                 }
                 
+                // The same steering value, kept for air control below.
+                const float airSteer = ( rmt::Fabs(test) > left && rmt::Fabs(test) > right ) ? test :
+                                       ( right > left ? right : -left );
+
                 if(rmt::Fabs(test) > left && rmt::Fabs(test) > right)
                 {
                     // use stick value
@@ -1561,6 +1565,9 @@ void VehicleCentral::PreSubstepUpdate( float dt )
                     vehicle == GetAvatarManager()->GetAvatarForPlayer(0)->GetVehicle() )
                 {
                     vehicle->UpdateStoryBoost( vController->GetBoost() > 0.5f, vController->GetHandBrake() > 0.5f, dt );
+                    // Only brake lifts the nose: players hold the gas through jumps, so
+                    // gas must not change how cars that already landed well fly.
+                    vehicle->UpdateAirControl( airSteer, -vController->GetBrake(), dt );
                     SuperCam::SetBoostAmount( vehicle->mBoostFeel );
                 }
                 

@@ -2295,6 +2295,69 @@ void Vehicle::UpdateStoryBoost( bool pressed, bool handbrakeHeld, float dt )
     mBoostFeel += ( target - mBoostFeel ) * ( 1.0f - rmt::Exp( -FEEL_RATE * dt ) );
 }
 
+void Vehicle::UpdateAirControl( float steer, float pitch, float dt )
+{
+    const float YAW_RATE = 2.0f;        // radians per second at full steering
+    const float PITCH_RATE = 1.8f;      // radians per second at full gas or brake
+    const float RESPONSE = 5.0f;        // how fast the spin follows the stick, per second
+    const float MIN_AIR_SECONDS = 0.15f; // ignore bumps
+
+    rmt::Vector& angular = mSimStateArticulated->GetAngularVelocity();
+
+    if( !mAirBorn )
+    {
+        mAirControlTime = 0.0f;
+
+        // Learn which way steering turns this car: while driving forwards
+        // and turning, compare the steering with the spin it produces.
+        const float forwards = mVelocityCM.DotProduct( mVehicleFacing );
+        if( forwards > 5.0f && rmt::Fabs( mWheelTurnAngle ) > 0.05f && rmt::Fabs( angular.y ) > 0.2f )
+        {
+            mAirYawSign = ( angular.y * mWheelTurnAngle > 0.0f ) ? 1.0f : -1.0f;
+        }
+        return;
+    }
+
+    mAirControlTime += dt;
+    if( mAirControlTime < MIN_AIR_SECONDS )
+    {
+        return;
+    }
+
+    const bool steering = rmt::Fabs( steer ) > 0.05f && mAirYawSign != 0.0f;
+    const bool pitching = rmt::Fabs( pitch ) > 0.05f;
+    if( !steering && !pitching )
+    {
+        return;
+    }
+    if( GetSimState()->GetControl() == sim::simAICtrl )
+    {
+        GetSimState()->SetControl( sim::simSimulationCtrl );
+    }
+
+    const float follow = 1.0f - rmt::Exp( -RESPONSE * dt );
+    if( steering )
+    {
+        // Spin about the world's up axis.
+        const float desired = rmt::Clamp( steer, -1.0f, 1.0f ) * YAW_RATE * mAirYawSign;
+        angular.y += ( desired - angular.y ) * follow;
+    }
+    if( pitching )
+    {
+        // Spin about the car's side axis, in whichever direction moves the
+        // nose down for positive pitch.
+        rmt::Vector axis = mVehicleTransverse;
+        axis.Normalize();
+        rmt::Vector noseMotion;
+        noseMotion.CrossProduct( axis, mVehicleFacing );
+        const float noseDown = noseMotion.DotProduct( mVehicleUp ) < 0.0f ? 1.0f : -1.0f;
+        const float desired = rmt::Clamp( pitch, -1.0f, 1.0f ) * PITCH_RATE * noseDown;
+        const float current = angular.DotProduct( axis );
+        axis.Scale( ( desired - current ) * follow );
+        angular.Add( axis );
+    }
+}
+
 //=============================================================================
 // Vehicle::Update
 //=============================================================================

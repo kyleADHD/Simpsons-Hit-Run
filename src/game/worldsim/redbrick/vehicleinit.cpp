@@ -297,6 +297,8 @@ Vehicle::Vehicle() :
     mBoostWasPressed = false;
     mDriftTime = 0.0f;
     mDriftGrace = 0.0f;
+    mAirControlTime = 0.0f;
+    mAirYawSign = 0.0f;
     mSecondsTillNextTurbo = 0.0f;
 
     mUsingInCarPhysics = true;
