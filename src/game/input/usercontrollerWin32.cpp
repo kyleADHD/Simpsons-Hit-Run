@@ -1523,6 +1523,8 @@ void UserController::ClearMappings()
     // Saved bindings can override these defaults when loading a profile.
     SetMap( SLOT_PRIMARY, InputManager::Dodge, KEYBOARD, DIK_LCONTROL );
     SetMap( SLOT_SECONDARY, InputManager::Dodge, GAMEPAD, DIJOFS_BUTTON2 );
+    SetMap( SLOT_PRIMARY, InputManager::Boost, KEYBOARD, DIK_LCONTROL );
+    SetMap( SLOT_SECONDARY, InputManager::Boost, GAMEPAD, DIJOFS_BUTTON0 );
 }
 
 void UserController::LoadFEMappings()

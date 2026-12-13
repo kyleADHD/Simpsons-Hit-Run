@@ -144,6 +144,7 @@ void VehicleMappable::LoadControllerMappings( unsigned int controllerId )
     Map( "Horn", Horn, 0, controllerId );
 
     Map( "ResetCar", Reset, 0, controllerId );
+    Map( "Boost", Boost, 0, controllerId );
     
     #endif
 

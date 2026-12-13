@@ -291,6 +291,10 @@ Vehicle::Vehicle() :
     
 
     mNumTurbos = 3; // default to 3 for now
+    mBoostCharges = 3.0f;
+    mBoostTimeLeft = 0.0f;
+    mBoostFeel = 0.0f;
+    mBoostWasPressed = false;
     mSecondsTillNextTurbo = 0.0f;
 
     mUsingInCarPhysics = true;

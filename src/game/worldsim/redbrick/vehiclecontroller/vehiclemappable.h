@@ -45,7 +45,8 @@ public:
             Damper,
             Rumble,
             RightStickX,
-            RightStickY
+            RightStickY,
+            Boost
         };
 protected:
 	HumanVehicleController* GetController( void ) const

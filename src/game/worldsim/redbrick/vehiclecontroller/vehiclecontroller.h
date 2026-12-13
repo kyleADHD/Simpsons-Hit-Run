@@ -40,6 +40,8 @@ public:
 	virtual float GetHandBrake( void ) const = 0;
 	virtual float GetReverse( void ) const = 0;
 	virtual float GetHorn( void ) const = 0;
+    // Story-mode nitro button; only the player's controller has one.
+    virtual float GetBoost( void ) const { return 0.0f; }
 
     Vehicle* GetVehicle( void ) const;
 private:

@@ -65,7 +65,8 @@ static const char* szVirtualInputs[] =
     "P1_KBD_Left",
     "P1_KBD_Right",
     "Dodge",
-    "GamepadAttack"
+    "GamepadAttack",
+    "Boost"
 };
 
 //==============================================================================
@@ -134,6 +135,7 @@ eMapType VirtualInputs::GetType( int VirtualInput )
         case InputManager::CameraCarLookUp:
         case InputManager::CameraCarLookBack:
         case InputManager::CameraToggle:
+        case InputManager::Boost:
             return MAP_VEHICLE;
         case InputManager::feBack:
         case InputManager::feMoveUp:

@@ -23,6 +23,7 @@
 
 #include <worldsim/worldphysicsmanager.h>
 #include <worldsim/vehiclecentral.h>
+#include <camera/supercam.h>
 
 #include <worldsim/redbrick/vehiclecontroller/vehiclecontroller.h>
 
@@ -1553,6 +1554,14 @@ void VehicleCentral::PreSubstepUpdate( float dt )
                             GetEventManager()->TriggerEvent( EVENT_PLAYER_VEHICLE_HORN, vehicle );
                         }
                     }
+                }
+
+                // Nitro for the player's car outside Super Sprint, which has its own.
+                if( ::GetGameplayManager()->GetGameType() != GameplayManager::GT_SUPERSPRINT &&
+                    vehicle == GetAvatarManager()->GetAvatarForPlayer(0)->GetVehicle() )
+                {
+                    vehicle->UpdateStoryBoost( vController->GetBoost() > 0.5f, dt );
+                    SuperCam::SetBoostAmount( vehicle->mBoostFeel );
                 }
                 
                 

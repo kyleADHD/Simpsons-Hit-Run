@@ -55,6 +55,10 @@ In game, **Options → Display → Graphics** picks a preset and applies it at o
 
 Press **F12** in game to save a screenshot to `screenshots\` in the game directory.
 
+### Nitro boost
+
+Every car in the main game has a nitro boost: **Left Ctrl** on the keyboard, or **A** on a gamepad. Each press spends one of three charges for a second of extra push along the car's facing. The boost only pushes while the wheels are on the ground and stops adding speed at 1.45 times the car's top speed. Charges refill at one every 10 seconds, and the camera widens slightly while a boost is on. Super Sprint keeps its own nitro on the horn. The Boost action is added after all the existing ones, so saved bindings keep their IDs; profiles saved before it existed pick up the default keys.
+
 ### Texture packs
 
 The game can draw higher-resolution copies of its textures in place of the originals. Most world textures are only 64×64 pixels, so this is the main way to make buildings, signs and roads look sharper.

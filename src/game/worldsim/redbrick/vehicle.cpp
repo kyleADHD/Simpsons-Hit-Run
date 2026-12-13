@@ -60,6 +60,7 @@
 
 
 #include <events/eventmanager.h>
+#include <SDL2/SDL.h>
 #include <events/eventdata.h>
 
 #include <roads/roadsegment.h>
@@ -2187,6 +2188,54 @@ void Vehicle::TurboOnHorn()
     }
 }
 
+
+void Vehicle::UpdateStoryBoost( bool pressed, float dt )
+{
+    const float MAX_CHARGES = 3.0f;
+    const float SECONDS_PER_CHARGE = 10.0f;     // refill time for one charge
+    const float BOOST_SECONDS = 1.0f;
+    const float BOOST_ACCELERATION = 16.0f;     // metres per second squared
+    const float BOOST_SPEED_LIMIT = 1.45f;      // times the car's top speed
+    const float FEEL_RATE = 6.0f;               // camera easing, per second
+
+    if( mBoostTimeLeft <= 0.0f && mBoostCharges < MAX_CHARGES )
+    {
+        mBoostCharges = rmt::Min( MAX_CHARGES, mBoostCharges + dt / SECONDS_PER_CHARGE );
+    }
+
+    // A new press starts a boost when a whole charge is ready.
+    if( pressed && !mBoostWasPressed && mBoostTimeLeft <= 0.0f && mBoostCharges >= 1.0f )
+    {
+        mBoostCharges -= 1.0f;
+        mBoostTimeLeft = BOOST_SECONDS;
+        ::GetEventManager()->TriggerEvent( EVENT_USE_NITRO, this );
+        SDL_Log( "Boost: started at %.0f km/h, %.0f charges left", GetSpeedKmh(), rmt::Floor( mBoostCharges ) );
+    }
+    mBoostWasPressed = pressed;
+
+    const bool boosting = mBoostTimeLeft > 0.0f;
+    if( boosting )
+    {
+        mBoostTimeLeft -= dt;
+        if( mBoostTimeLeft <= 0.0f )
+        {
+            SDL_Log( "Boost: ended at %.0f km/h", GetSpeedKmh() );
+        }
+        if( !IsAirborn() && GetSpeedKmh() * ( 1000.0f / 3600.0f ) < GetTopSpeed() * BOOST_SPEED_LIMIT )
+        {
+            if( GetSimState()->GetControl() == sim::simAICtrl )
+            {
+                GetSimState()->SetControl( sim::simSimulationCtrl );
+            }
+            rmt::Vector push = mVehicleFacing;
+            push.Scale( BOOST_ACCELERATION * dt );
+            mSimStateArticulated->GetLinearVelocity().Add( push );
+        }
+    }
+
+    const float target = boosting ? 1.0f : 0.0f;
+    mBoostFeel += ( target - mBoostFeel ) * ( 1.0f - rmt::Exp( -FEEL_RATE * dt ) );
+}
 
 //=============================================================================
 // Vehicle::Update

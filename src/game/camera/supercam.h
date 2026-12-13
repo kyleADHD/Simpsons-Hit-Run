@@ -121,6 +121,9 @@ public:
     // than cropping the top and bottom. SRR2_WIDESCREEN_FOV=0 keeps the
     // original cropped framing; SRR2_FOV scales the field of view.
     static float WidescreenFOV( float fov43 );
+    // How far into a nitro boost the player's car is, 0 to 1. Widens the
+    // field of view a little, for a sense of speed.
+    static void SetBoostAmount( float amount );
 
     // The inverse: the 4:3 field of view that WidescreenFOV turns into
     // fov. Use it wherever a field of view is read back from the camera and

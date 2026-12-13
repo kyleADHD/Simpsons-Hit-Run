@@ -38,6 +38,7 @@ public:
 	virtual float GetHandBrake( void ) const;
 	virtual float GetReverse( void ) const;
 	virtual float GetHorn( void ) const;
+    virtual float GetBoost( void ) const;
 
 	void Reset( void );
     void SetDisableReset( bool tf ) { mDisableReset = tf; }

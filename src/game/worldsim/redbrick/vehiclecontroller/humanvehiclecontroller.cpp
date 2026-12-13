@@ -151,6 +151,11 @@ float HumanVehicleController::GetHandBrake( void ) const
 	return mpMappable->GetButton( VehicleMappable::HandBrake )->GetValue();
 }
 
+float HumanVehicleController::GetBoost( void ) const
+{
+	return mpMappable->GetButton( VehicleMappable::Boost )->GetValue();
+}
+
 float HumanVehicleController::GetHorn( void ) const
 {
 	return mpMappable->GetButton( VehicleMappable::Horn )->GetValue();

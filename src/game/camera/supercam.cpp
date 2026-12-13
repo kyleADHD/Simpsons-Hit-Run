@@ -187,6 +187,25 @@ float FOVScale()
 }
 }
 
+namespace
+{
+float s_boostAmount = 0.0f;
+Uint32 s_boostSetTicks = 0;
+
+// The player's car sets the amount every frame it is driven; once it stops
+// (the player got out, or the car was replaced), the boost no longer counts.
+float BoostAmount()
+{
+    return SDL_GetTicks() - s_boostSetTicks < 250 ? s_boostAmount : 0.0f;
+}
+}
+
+void SuperCam::SetBoostAmount( float amount )
+{
+    s_boostAmount = rmt::Clamp( amount, 0.0f, 1.0f );
+    s_boostSetTicks = SDL_GetTicks();
+}
+
 float SuperCam::WidescreenFOV( float fov43 )
 {
     const bool widen = WidenForDisplay();
@@ -702,7 +721,9 @@ void SuperCam::SetCameraValues( unsigned int milliseconds,
     mCamera->SetTwist( oldTwist );
 
     //Write the overriding FOV, aspect and near and far planes.
-    mCamera->SetFOV( WidescreenFOV( mSCFOV ), mSCAspect );
+    // Nitro widens the view by up to 12%; only here, so cameras that read
+    // the field of view back do not keep the extra.
+    mCamera->SetFOV( rmt::Clamp( WidescreenFOV( mSCFOV ) * ( 1.0f + 0.12f * BoostAmount() ), 0.1f, 3.0f ), mSCAspect );
     mCamera->SetNearPlane( mSCNearPlane );
     mCamera->SetFarPlane( mSCFarPlane );
 

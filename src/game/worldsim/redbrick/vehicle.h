@@ -124,6 +124,16 @@ public:
     float mSecondsTillNextTurbo;
     int mNumTurbos;
 
+    // Story-mode nitro: up to three charges that refill over time. Pressing
+    // the Boost button spends one for a second of extra push along the
+    // car's facing while its wheels are on the ground.
+    void UpdateStoryBoost( bool pressed, float dt );
+    float GetBoostCharges() const { return mBoostCharges; }
+    float mBoostCharges;
+    float mBoostTimeLeft;
+    float mBoostFeel;          // eased 0 to 1, for the camera
+    bool mBoostWasPressed;
+
     // Implements CollisionEntityDSG
     //
     virtual sim::Solving_Answer PreReactToCollision( sim::SimState* pCollidedObj, sim::Collision& inCollision );

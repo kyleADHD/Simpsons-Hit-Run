@@ -136,6 +136,7 @@ public:
         P1_KBD_Right,
         Dodge,
         GamepadAttack,
+        Boost,                  // story-mode nitro; keep last so saved IDs stay put
         Select = feBack,        // These are mappings to PS2 buttons, needed sometimes.
         Start = feSelect,
         DPadUp = MoveUp,
