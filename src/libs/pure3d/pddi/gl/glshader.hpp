@@ -97,4 +97,11 @@ struct pglGraphicsSettings
 pglGraphicsSettings pglGetGraphicsSettings();
 void pglSetGraphicsSettings(const pglGraphicsSettings& settings);
 
+// Draws movie frames with bicubic filtering between these calls; the
+// rectangle is the part of the texture the frame fills, in texture
+// coordinates. Returns false (bilinear) if unavailable or turned off with
+// SRR2_MOVIE_FILTER=0.
+bool pglBeginVideoUpscale(int textureWidth, int textureHeight, float minU, float minV, float maxU, float maxV);
+void pglEndVideoUpscale();
+
 #endif // PGL_SHADER_HPP

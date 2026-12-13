@@ -25,6 +25,9 @@
 
 #include <radprofiler.hpp>
 #include "binkrenderstrategy.hpp"
+#ifdef RAD_WIN32
+#include <pddi/gl/glshader.hpp>
+#endif
 
 extern bool inLoop;
 
@@ -316,6 +319,16 @@ bool radMovieRenderStrategyBink::Render( void )
 
         // Stream the texture to the screen onto a couple of triangles
 
+        #ifdef RAD_WIN32
+        // Bicubic filtering keeps the movie's outlines sharp when it is
+        // stretched to the screen.
+        if ( m_DisplayMultiplier != 1.0f )
+        {
+            pglBeginVideoUpscale( m_pTile[ tile ].m_pTexture->GetWidth( ), m_pTile[ tile ].m_pTexture->GetHeight( ),
+                                  u, v + dv, u + du, v );
+        }
+        #endif
+
         pddiPrimStream* pStream = p3d::pddi->BeginPrims( m_pShader->GetShader( ), PDDI_PRIM_TRIANGLES, PDDI_V_CT, 6 );
 
         // bottom left
@@ -357,6 +370,9 @@ bool radMovieRenderStrategyBink::Render( void )
         // Done with this primgroup
 
         p3d::pddi->EndPrims( pStream );
+        #ifdef RAD_WIN32
+        pglEndVideoUpscale( );
+        #endif
     }
 
     p3d::pddi->PopMatrix(PDDI_MATRIX_MODELVIEW);

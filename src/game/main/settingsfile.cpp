@@ -50,6 +50,7 @@ const Setting kSettings[] =
     { "POST",               "0",       "0 turns off screen effects; split compares them (F7)." },
     { "AO",                 "0.85",    "Ambient occlusion strength from 0 (off) to 1; debug shows it alone." },
     { "ALPHA_COVERAGE",     "0",       "0 keeps hard edges on leaves, fences and other cut-outs." },
+    { "MOVIE_FILTER",       "0",       "0 stretches movies with plain bilinear filtering." },
     { "SHADOWS",            "0",       "0 turns off real-time shadows; debug shows the shadow map area (F6)." },
     { "SHADOW_SUN",         "1,-0.8,0", "Sun direction for shadows (the way sunlight travels)." },
     { "DRAW_DISTANCE",      "1.5",     "Draw distance scale, 0.5 to 4. 1 is the original game." },

@@ -253,6 +253,7 @@ Program s_program;
 // currently bound to the lighting program is lit. Lights are set up apart
 // from materials, sometimes after one is bound, so the mask is pushed to the
 // program whenever it changes.
+bool s_videoProgramActive = false;
 int s_enabledLights = 0;
 float s_alphaCutoff = -1.0f;
 bool s_boundLit = false;
@@ -424,6 +425,13 @@ void pglApplyShader(bool textured, bool lit)
         // Switched to classic at run time: back to fixed function.
         if (s_program.id != 0)
             glUseProgram(0);
+        s_programBound = false;
+        return;
+    }
+
+    if (s_videoProgramActive)
+    {
+        // A movie frame is being drawn with the video upscaling program.
         s_programBound = false;
         return;
     }
@@ -1411,4 +1419,137 @@ void pglSetGraphicsSettings(const pglGraphicsSettings& settings)
     SDL_Log("Graphics: renderer %s, outlines %s, cel %s, screen effects %s, shadows %s, occlusion %.2f",
             settings.modern ? "modern" : "classic", settings.outlines ? "on" : "off", settings.cel ? "on" : "off",
             settings.screenEffects ? "on" : "off", settings.shadows ? "on" : "off", OcclusionStrengthState());
+}
+
+//-----------------------------------------------------------------------------
+// Movie upscaling
+//-----------------------------------------------------------------------------
+// The game's movies are 640x480 and were stretched to the screen with
+// bilinear filtering, which blurs their outlines. Movie frames are instead
+// drawn with Catmull-Rom (bicubic) filtering, which keeps edges crisp, using
+// nine bilinear taps (after Jorge Jimenez's optimisation). Samples are kept
+// inside the part of the texture the frame fills.
+namespace
+{
+const char* const s_videoVertexSource = R"GLSL(
+#version 120
+varying vec2 vUV;
+
+void main()
+{
+    vUV = gl_MultiTexCoord0.xy;
+    gl_Position = ftransform();
+}
+)GLSL";
+
+const char* const s_videoFragmentSource = R"GLSL(
+#version 120
+uniform sampler2D uTexture;
+uniform vec2 uTextureSize;
+uniform vec4 uFrameUV;     // min u, min v, max u, max v of texel centres in the frame
+varying vec2 vUV;
+
+vec3 Fetch(vec2 uv)
+{
+    return texture2D(uTexture, clamp(uv, uFrameUV.xy, uFrameUV.zw)).rgb;
+}
+
+void main()
+{
+    vec2 position = vUV * uTextureSize;
+    vec2 centre1 = floor(position - 0.5) + 0.5;
+    vec2 f = position - centre1;
+
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+
+    vec2 uv0 = (centre1 - 1.0) / uTextureSize;
+    vec2 uv12 = (centre1 + w2 / w12) / uTextureSize;
+    vec2 uv3 = (centre1 + 2.0) / uTextureSize;
+
+    vec3 colour = Fetch(vec2(uv0.x, uv0.y)) * w0.x * w0.y +
+                  Fetch(vec2(uv12.x, uv0.y)) * w12.x * w0.y +
+                  Fetch(vec2(uv3.x, uv0.y)) * w3.x * w0.y +
+                  Fetch(vec2(uv0.x, uv12.y)) * w0.x * w12.y +
+                  Fetch(vec2(uv12.x, uv12.y)) * w12.x * w12.y +
+                  Fetch(vec2(uv3.x, uv12.y)) * w3.x * w12.y +
+                  Fetch(vec2(uv0.x, uv3.y)) * w0.x * w3.y +
+                  Fetch(vec2(uv12.x, uv3.y)) * w12.x * w3.y +
+                  Fetch(vec2(uv3.x, uv3.y)) * w3.x * w3.y;
+    gl_FragColor = vec4(clamp(colour, 0.0, 1.0), 1.0);
+}
+)GLSL";
+
+struct VideoProgram
+{
+    bool tried = false;
+    GLuint id = 0;
+    GLint textureSize = -1, frameUV = -1;
+};
+
+VideoProgram s_video;
+
+bool VideoUpscalingEnabled()
+{
+    static const bool enabled = [] {
+        const char* setting = SDL_getenv("SRR2_MOVIE_FILTER");
+        return setting == NULL || (SDL_strcmp(setting, "0") != 0 && SDL_strcasecmp(setting, "bilinear") != 0);
+    }();
+    return enabled;
+}
+
+const VideoProgram& GetVideoProgram()
+{
+    if (s_video.tried)
+        return s_video;
+    s_video.tried = true;
+    if (glCreateShader == NULL)
+        return s_video;
+
+    GLuint program = LinkProgram(&s_videoVertexSource, &s_videoFragmentSource, "Movie upscaling");
+    if (program == 0)
+        return s_video;
+
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    glUseProgram(program);
+    glUniform1i(glGetUniformLocation(program, "uTexture"), 0);
+    glUseProgram(previous);
+
+    s_video.id = program;
+    s_video.textureSize = glGetUniformLocation(program, "uTextureSize");
+    s_video.frameUV = glGetUniformLocation(program, "uFrameUV");
+    SDL_Log("Movie upscaling: bicubic");
+    return s_video;
+}
+}
+
+bool pglBeginVideoUpscale(int textureWidth, int textureHeight, float minU, float minV, float maxU, float maxV)
+{
+    if (!VideoUpscalingEnabled() || textureWidth <= 0 || textureHeight <= 0)
+        return false;
+    const VideoProgram& program = GetVideoProgram();
+    if (program.id == 0)
+        return false;
+
+    // Keep samples half a texel inside the frame.
+    const float halfU = 0.5f / textureWidth;
+    const float halfV = 0.5f / textureHeight;
+    glUseProgram(program.id);
+    glUniform2f(program.textureSize, static_cast<float>(textureWidth), static_cast<float>(textureHeight));
+    glUniform4f(program.frameUV, minU + halfU, minV + halfV, maxU - halfU, maxV - halfV);
+    s_videoProgramActive = true;
+    return true;
+}
+
+void pglEndVideoUpscale()
+{
+    if (!s_videoProgramActive)
+        return;
+    s_videoProgramActive = false;
+    glUseProgram(0);
+    s_programBound = false;
 }
