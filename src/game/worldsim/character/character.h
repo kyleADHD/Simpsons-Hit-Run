@@ -309,6 +309,10 @@ public: // MEMBERS
     void Kick();
     // Scales the force of the next Kick or Punch only (attack combo finishers).
     void SetNextStrikeScale( float scale ) { mNextStrikeScale = scale; }
+    // How fast the character is moving over the ground, from its animation
+    // driven velocity or, failing that, the speed it is trying to run at.
+    // (GetSpeed only tracks physics-driven movement.)
+    float GetGroundSpeed() const;
 #ifdef RAD_WIN32
     void Punch();
 #endif

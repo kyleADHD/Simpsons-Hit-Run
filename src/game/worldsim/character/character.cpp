@@ -690,6 +690,14 @@ void Character::ResetSpeed( void )
     mpSimStateObj->ResetVelocities( );
     mpWalkerLocomotion->SetDesiredSpeed( 0.0f );
 }
+float Character::GetGroundSpeed() const
+{
+    rmt::Vector velocity;
+    GetVelocity( velocity );
+    velocity.y = 0.0f;
+    return rmt::Max( velocity.Magnitude(), mfDesiredSpeed );
+}
+
 static rmt::Vector dstart,dend;
 void Character::Kick()
 {

@@ -786,6 +786,30 @@ private:
     poser::PoseDriver* mDriver = nullptr;
     poser::PoseEngine* mPoseEngine = nullptr;
 };
+
+// Sprint slide: the character keeps its running speed along its facing and
+// slows to a stop, in the surf stance, knocking over anyone in the way.
+// Moved through a root controller the same way a jump is.
+class SlideAction : public Action
+{
+public:
+    SlideAction( Character* character );
+    ~SlideAction();
+    void WakeUp( float time ) override;
+    void DoSimulation( float time ) override;
+    void Update( float time ) override;
+    void Clear() override;
+
+private:
+    Character* mCharacter;
+    choreo::AnimationDriver* mAnimation = nullptr;
+    choreo::RootTransformController* mRootController = nullptr;
+    choreo::RootDriver* mRootDriver = nullptr;
+    rmt::Vector mDirection;
+    float mSpeed = 0.0f;
+    float mElapsed = 0.0f;
+    float mNextStrike = 0.0f;
+};
 #endif
 
 class SurfAction : public PlayAnimationAction

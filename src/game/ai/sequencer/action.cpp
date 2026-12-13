@@ -2413,6 +2413,100 @@ void ProceduralMoveAction::Update( float time )
         Done();
 }
 
+SlideAction::SlideAction( Character* character )
+    : mCharacter( character ), mDirection( 0.0f, 0.0f, 1.0f )
+{
+    mRootController = new choreo::RootTransformController;
+    mRootController->AddRef();
+    mRootController->SetRootPriority( 0 );
+    mRootController->SetRootWeight( 1.0f );
+    mRootController->SetRootBlendInTime( 0.0f );
+    mRootController->SetRootBlendOutTime( 0.0f );
+    mRootDriver = new choreo::RootDriver( mRootController );
+    mRootDriver->AddRef();
+}
+
+SlideAction::~SlideAction()
+{
+    tRefCounted::Release( mRootDriver );
+    tRefCounted::Release( mRootController );
+}
+
+void SlideAction::WakeUp( float )
+{
+    choreo::Puppet* puppet = mCharacter->GetPuppet();
+    mCharacter->GetFacing( mDirection );
+    mDirection.y = 0.0f;
+    if( mDirection.NormalizeSafe() == 0.0f )
+    {
+        Done();
+        return;
+    }
+    // A little faster than the run going in, for a sense of lunge.
+    mSpeed = rmt::Clamp( mCharacter->GetGroundSpeed() * 1.15f, 5.0f, 11.0f );
+
+    mAnimation = puppet->PlayAnimation( "surf_cycle" );
+    if( mAnimation != NULL )
+    {
+        mAnimation->AddRef();
+    }
+    mRootController->SetRootTransform( puppet->GetRootTransform() );
+    puppet->PlayDriver( mRootDriver, -1.0f );
+    mCharacter->SetBusy( true );
+}
+
+void SlideAction::DoSimulation( float time )
+{
+    // Resolved through the parent transform exactly as JumpAction does.
+    rmt::Vector step = mDirection;
+    step.Scale( mSpeed * time );
+    rmt::Matrix localToWorldRotation = mCharacter->GetParentTransform();
+    localToWorldRotation.IdentityTranslation();
+    step.Transform( localToWorldRotation );
+
+    rmt::Vector position = mRootController->GetPosition();
+    position.Add( step );
+    mRootController->SetPosition( position );
+
+    // Friction: about half the speed is gone every 0.3 s.
+    mSpeed *= rmt::Exp( -2.3f * time );
+}
+
+void SlideAction::Update( float time )
+{
+    constexpr float maximumSeconds = 0.9f;
+    constexpr float stopSpeed = 2.0f;
+    constexpr float strikeInterval = 0.18f;
+
+    mCharacter->DoGroundIntersect( true );
+    mElapsed += time;
+
+    // Low kicks along the way knock over people the slide runs into.
+    if( mElapsed >= mNextStrike )
+    {
+        mCharacter->SetNextStrikeScale( 0.8f );
+        mCharacter->Kick();
+        mNextStrike = mElapsed + strikeInterval;
+    }
+
+    if( mElapsed >= maximumSeconds || mSpeed < stopSpeed )
+    {
+        Done();
+    }
+}
+
+void SlideAction::Clear()
+{
+    choreo::Puppet* puppet = mCharacter->GetPuppet();
+    if( mAnimation != NULL )
+    {
+        puppet->StopDriver( mAnimation );
+        tRefCounted::Release( mAnimation );
+    }
+    puppet->StopDriver( mRootDriver );
+    mCharacter->SetBusy( false );
+}
+
 void ProceduralMoveAction::Clear()
 {
     if( mDriver )

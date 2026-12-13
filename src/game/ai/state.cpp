@@ -683,6 +683,17 @@ void Loco::SequenceAction( void )
     }
 #endif
 
+#ifdef RAD_WIN32
+    // Dodge while sprinting at speed: slide instead.
+    if( theIntention == CharacterController::Dodge && !mpCharacter->IsNPC() &&
+        mpCharacter->IsTurbo() && mpCharacter->GetGroundSpeed() > 4.0f )
+    {
+        mpCharacter->GetActionController()->SequenceSingleAction( new SlideAction( mpCharacter ) );
+        mpCharacter->GetWalkerLocomotionAction()->StopDriver();
+        return;
+    }
+#endif
+
     // Sequence in the Dodge animation
     if( theIntention == CharacterController::Dodge )
     {
