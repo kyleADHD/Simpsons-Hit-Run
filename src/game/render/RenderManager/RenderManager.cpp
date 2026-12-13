@@ -72,6 +72,9 @@
 
 #include <main/game.h>
 #include <main/platform.h>
+#include <gameflow/gameflow.h>
+#include <contexts/contextenum.h>
+#include <p3d/shader.hpp>
 
 #include <memory/srrmemory.h>
 
@@ -476,6 +479,101 @@ bool RenderManager::LoadAllNeededData
 // Constraints: 
 //
 //==============================================================================
+
+//=============================================================================
+// Nitro meter
+//=============================================================================
+// Three slanted bars at the bottom centre while the player drives in the
+// main game: each fills as its charge refills and brightens while a boost is
+// on. Drawn after the interface with plain shapes, so it needs no artwork.
+namespace
+{
+void DrawSlantedBar( tShader* shader, float x, float y, float width, float height, float slant, tColour colour )
+{
+    pddiPrimStream* stream = p3d::pddi->BeginPrims( shader->GetShader(), PDDI_PRIM_TRIANGLES, PDDI_V_C, 6 );
+    const float z = 5.0f;
+    const rmt::Vector topLeft( x + slant, y, z );
+    const rmt::Vector topRight( x + width + slant, y, z );
+    const rmt::Vector bottomRight( x + width, y + height, z );
+    const rmt::Vector bottomLeft( x, y + height, z );
+    const rmt::Vector corners[ 6 ] = { topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft };
+    for( const rmt::Vector& corner : corners )
+    {
+        stream->Colour( colour );
+        stream->Coord( corner.x, corner.y, corner.z );
+    }
+    p3d::pddi->EndPrims( stream );
+}
+
+void DrawBoostMeter()
+{
+    if( GetGameFlow()->GetCurrentContext() != CONTEXT_GAMEPLAY ||
+        GetGameplayManager()->GetGameType() == GameplayManager::GT_SUPERSPRINT )
+    {
+        return;
+    }
+    Avatar* avatar = GetAvatarManager()->GetAvatarForPlayer( 0 );
+    Vehicle* vehicle = avatar ? avatar->GetVehicle() : NULL;
+    if( vehicle == NULL )
+    {
+        return;
+    }
+
+    static tShader* shader = NULL;
+    if( shader == NULL )
+    {
+        shader = new tShader();
+        shader->AddRef();
+        shader->SetInt( PDDI_SP_ISLIT, 0 );
+        shader->SetInt( PDDI_SP_BLENDMODE, PDDI_BLEND_ALPHA );
+    }
+
+    const float screenWidth = static_cast<float>( p3d::display->GetWidth() );
+    const float screenHeight = static_cast<float>( p3d::display->GetHeight() );
+    const float unit = screenHeight / 1080.0f;
+    const float barWidth = 44.0f * unit;
+    const float barHeight = 13.0f * unit;
+    const float gap = 9.0f * unit;
+    const float slant = 6.0f * unit;
+    const float left = screenWidth * 0.5f - ( 3.0f * barWidth + 2.0f * gap ) * 0.5f;
+    const float top = screenHeight - 34.0f * unit - barHeight;
+    const bool boosting = vehicle->mBoostTimeLeft > 0.0f;
+    const float charges = vehicle->GetBoostCharges();
+
+    p3d::pddi->PushState( PDDI_STATE_ALL );
+    p3d::pddi->PushIdentityMatrix( PDDI_MATRIX_MODELVIEW );
+    p3d::pddi->SetProjectionMode( PDDI_PROJECTION_DEVICE );
+    p3d::pddi->SetCullMode( PDDI_CULL_NONE );
+    p3d::pddi->SetZCompare( PDDI_COMPARE_ALWAYS );
+    p3d::pddi->SetZWrite( false );
+
+    for( int i = 0; i < 3; ++i )
+    {
+        const float x = left + i * ( barWidth + gap );
+        DrawSlantedBar( shader, x - unit, top - unit, barWidth + 2.0f * unit, barHeight + 2.0f * unit, slant,
+                        tColour( 0, 0, 0, 150 ) );
+
+        const float fill = rmt::Clamp( charges - static_cast<float>( i ), 0.0f, 1.0f );
+        if( fill <= 0.0f )
+        {
+            continue;
+        }
+        // Full charges are bright orange, refilling ones a dim amber; during
+        // a boost the ready ones turn near white.
+        tColour colour = fill >= 1.0f ? tColour( 255, 150, 30, 235 ) : tColour( 200, 110, 40, 150 );
+        if( boosting && fill >= 1.0f )
+        {
+            colour = tColour( 255, 235, 190, 245 );
+        }
+        DrawSlantedBar( shader, x, top, barWidth * fill, barHeight,
+                        slant * fill, colour );
+    }
+
+    p3d::pddi->PopMatrix( PDDI_MATRIX_MODELVIEW );
+    p3d::pddi->PopState( PDDI_STATE_ALL );
+}
+}
+
 void RenderManager::ContextUpdate( unsigned int iElapsedTime )
 {
     GetIntersectManager()->mbSameFrame = false;
@@ -553,6 +651,8 @@ void RenderManager::ContextUpdate( unsigned int iElapsedTime )
         }
     }
 
+
+    DrawBoostMeter();
 
     END_PROFILE( "Rendering" );
 
