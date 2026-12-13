@@ -94,6 +94,10 @@ public:
 
    // Layer Interface
    RenderLayer* mpLayer( RenderEnums::LayerEnum isLayer );
+
+   // Photo mode: skips drawing the interface layer and the nitro meter.
+   void SetInterfaceHidden( bool hidden ) { mInterfaceHidden = hidden; }
+   bool IsInterfaceHidden() const { return mInterfaceHidden; }
    void FreezeAllLayers();
    void FreezeForPresentation( void );
    void ThawFromPresentation( void );
@@ -134,6 +138,7 @@ private:
 
    // Private Member Data
    RenderLayer*   mpRenderLayers[RenderEnums::numLayers];
+   bool           mInterfaceHidden = false;
    tMultiController* mClouds;
 
    // Static Private Render Data

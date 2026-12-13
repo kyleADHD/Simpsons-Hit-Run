@@ -639,6 +639,10 @@ void RenderManager::ContextUpdate( unsigned int iElapsedTime )
             DEBUGINFO_RENDER();
         }
 #endif
+        if( i == RenderEnums::GUI && mInterfaceHidden )
+        {
+            continue;
+        }
         if( mpRenderLayers[i]->IsRenderReady() )
         {    
     BEGIN_PROFILE( "Layers" );
@@ -652,7 +656,10 @@ void RenderManager::ContextUpdate( unsigned int iElapsedTime )
     }
 
 
-    DrawBoostMeter();
+    if( !mInterfaceHidden )
+    {
+        DrawBoostMeter();
+    }
 
     END_PROFILE( "Rendering" );
 

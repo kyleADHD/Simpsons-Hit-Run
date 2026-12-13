@@ -457,6 +457,7 @@
     <ClInclude Include="..\game\camera\conversationcam.h" />
     <ClInclude Include="..\game\camera\conversationcamdata.h" />
     <ClInclude Include="..\game\camera\debugcam.h" />
+    <ClInclude Include="..\game\camera\photomode.h" />
     <ClInclude Include="..\game\camera\firstpersoncam.h" />
     <ClInclude Include="..\game\camera\followcam.h" />
     <ClInclude Include="..\game\camera\followcamdata.h" />
@@ -1123,6 +1124,7 @@
     <ClCompile Include="..\game\camera\chasecam.cpp" />
     <ClCompile Include="..\game\camera\conversationcam.cpp" />
     <ClCompile Include="..\game\camera\debugcam.cpp" />
+    <ClCompile Include="..\game\camera\photomode.cpp" />
     <ClCompile Include="..\game\camera\firstpersoncam.cpp" />
     <ClCompile Include="..\game\camera\followcam.cpp" />
     <ClCompile Include="..\game\camera\kullcam.cpp" />

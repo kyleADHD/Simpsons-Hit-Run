@@ -412,6 +412,9 @@
     <ClInclude Include="..\game\camera\debugcam.h">
       <Filter>Source Files\camera</Filter>
     </ClInclude>
+    <ClInclude Include="..\game\camera\photomode.h">
+      <Filter>Source Files\camera</Filter>
+    </ClInclude>
     <ClInclude Include="..\game\camera\firstpersoncam.h">
       <Filter>Source Files\camera</Filter>
     </ClInclude>
@@ -2243,6 +2246,9 @@
       <Filter>Source Files\camera</Filter>
     </ClCompile>
     <ClCompile Include="..\game\camera\debugcam.cpp">
+      <Filter>Source Files\camera</Filter>
+    </ClCompile>
+    <ClCompile Include="..\game\camera\photomode.cpp">
       <Filter>Source Files\camera</Filter>
     </ClCompile>
     <ClCompile Include="..\game\camera\firstpersoncam.cpp">

@@ -13,6 +13,9 @@
 // System Includes
 //========================================
 // Foundation Tech
+#ifdef RAD_WIN32
+#include <camera/photomode.h>
+#endif
 #include <raddebug.hpp>
 #include <radtime.hpp>
 #include <raddebugwatch.hpp>
@@ -476,6 +479,11 @@ void GameplayContext::OnUpdate( unsigned int elapsedTime )
         //elapsedTime = 1;
         elapsedTime = 2;
     }
+
+#ifdef RAD_WIN32
+    // F5 photo mode pauses the world itself, so it runs before the check.
+    PhotoMode::Update( elapsedTime );
+#endif
 
     if( !m_PausedAllButPresentation )
     {

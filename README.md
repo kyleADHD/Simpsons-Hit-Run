@@ -56,6 +56,10 @@ In game, **Options → Display → Graphics** picks a preset and applies it at o
 
 Press **F12** in game to save a screenshot to `screenshots\` in the game directory.
 
+### Photo mode
+
+Press **F5** during gameplay for photo mode. The world freezes, the interface hides and the camera is free: **W A S D** move, **Q**/**E** go down/up, the **arrow keys** look around, **Shift**/**Ctrl** move faster/slower, and **-**/**=** narrow or widen the field of view. Press **F12** to save a screenshot and **F5** again to return to the game with the camera where it was. Opening the pause menu also leaves photo mode.
+
 ### Attack combo
 
 On foot, attack strings into a combo: two quick hand strikes, then a kick finisher that hits 1.6 times as hard, all using the characters' own animations. The first press strikes at once. One press made once a strike is under way is remembered and plays as soon as that strike ends, so mashing does not queue up a backlog. If you wait more than 0.4 seconds after a strike, the combo starts again. The mouse attack on the ground uses the same combo as the gamepad; in the air it is still the stomp. Dodge is the evasive move; attack no longer rolls on a double tap.
