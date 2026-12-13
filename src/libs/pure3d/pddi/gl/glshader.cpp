@@ -128,6 +128,7 @@ uniform sampler2D uTexture;
 uniform int uTextured;
 uniform int uFog;
 uniform float uAlphaCutoff;        // >= 0: alpha-tested, drawn with alpha to coverage
+uniform float uRim;                // rim light strength for characters and cars
 
 uniform int uShadow;               // receive real-time shadows
 uniform int uShadowDebug;
@@ -210,6 +211,16 @@ void main()
 
     colour.rgb = clamp(colour.rgb + specular, 0.0, 1.0);
 
+    // Rim light: surfaces turning away from the camera brighten a little, in
+    // proportion to their own lit colour, so silhouettes stand out from the
+    // background without glowing in the dark.
+    if (uRim > 0.0 && uLit != 0)
+    {
+        float facing = clamp(dot(normalize(vNormal), normalize(-vEyePosition)), 0.0, 1.0);
+        float rim = 1.0 - facing;
+        colour.rgb = clamp(colour.rgb * (1.0 + uRim * rim * rim * rim), 0.0, 1.0);
+    }
+
     if (uShadow != 0)
     {
         bool covered;
@@ -240,7 +251,8 @@ struct Program
     bool tried = false;
     GLuint id = 0;
     GLint textured = -1, lit = -1, lightMask = -1, fog = -1, cel = -1, perVertex = -1, splitX = -1;
-    GLint alphaCutoff = -1;
+    GLint alphaCutoff = -1, rim = -1;
+    bool rimOn = false;
     GLint shadow = -1, shadowDebug = -1, shadowMap = -1, eyeToShadow = -1, shadowBounds = -1,
           shadowColour = -1, shadowFade = -1, shadowTexel = -1;
     unsigned shadowGeneration = ~0u;   // receiver parameters last uploaded
@@ -335,6 +347,7 @@ const Program& GetProgram()
     s_program.shadowFade = glGetUniformLocation(program, "uShadowFade");
     s_program.shadowTexel = glGetUniformLocation(program, "uShadowTexel");
     s_program.alphaCutoff = glGetUniformLocation(program, "uAlphaCutoff");
+    s_program.rim = glGetUniformLocation(program, "uRim");
 
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "uTexture"), 0);
@@ -450,6 +463,12 @@ void pglApplyShader(bool textured, bool lit)
     glUniform1i(program.cel, CelState() ? 1 : 0);
     glUniform1i(program.perVertex, LightingModeState() == 3 ? 0 : LightingModeState());
     glUniform1f(program.alphaCutoff, s_alphaCutoff);
+    if (s_program.rimOn)
+    {
+        // Off until a draw asks for it; see pglSetRimLight.
+        glUniform1f(program.rim, 0.0f);
+        s_program.rimOn = false;
+    }
     if (s_program.shadowOn)
     {
         // Off until a draw asks for it; see pglSetShadowReceiving.
@@ -491,6 +510,27 @@ bool pglSetAlphaTest(bool enabled, float cutoff)
             glUniform1f(s_program.alphaCutoff, value);
     }
     return coverage;
+}
+
+void pglSetRimLight(bool enabled)
+{
+    static const float strength = [] {
+        const char* setting = SDL_getenv("SRR2_RIM");
+        if (setting == NULL || *setting == '\0')
+            return 0.35f;
+        if (SDL_strcmp(setting, "0") == 0 || SDL_strcasecmp(setting, "off") == 0)
+            return 0.0f;
+        const float value = static_cast<float>(SDL_atof(setting));
+        return value < 0.0f ? 0.0f : (value > 2.0f ? 2.0f : value);
+    }();
+    if (!s_programBound || s_program.id == 0)
+        return;
+    const bool on = enabled && strength > 0.0f;
+    if (on != s_program.rimOn)
+    {
+        glUniform1f(s_program.rim, on ? strength : 0.0f);
+        s_program.rimOn = on;
+    }
 }
 
 void pglSetShadowReceiving(bool receive)

@@ -39,6 +39,11 @@ void pglSetLightEnabled(int index, bool enabled);
 // returns false. SRR2_ALPHA_COVERAGE=0 keeps the plain alpha test.
 bool pglSetAlphaTest(bool enabled, float cutoff);
 
+// Turns the rim light on for the draw about to happen: characters, cars and
+// props, the meshes that also get outlines. SRR2_RIM sets the strength,
+// 0 to 2 (default 0.35), or 0 for none.
+void pglSetRimLight(bool enabled);
+
 // Cel shading: lit surfaces take two flat tones instead of a smooth
 // gradient. On by default on the modern path; SRR2_CEL=0 turns it off and
 // F9 switches it in game.

@@ -760,6 +760,8 @@ void pglContext::DrawPrimBuffer(pddiShader* mat, pddiPrimBuffer* buffer)
     const bool receivesShadow = !castsShadow && glMaterial != NULL && !glMaterial->CastsShadow() &&
                                 state.viewState->projectionMode == PDDI_PROJECTION_PERSPECTIVE;
     pglSetShadowReceiving(receivesShadow);
+    pglSetRimLight(glMaterial != NULL && glMaterial->WantsOutline() &&
+                   state.viewState->projectionMode == PDDI_PROJECTION_PERSPECTIVE);
 
     GLint program = 0;
     if (pglClassicSplit())
