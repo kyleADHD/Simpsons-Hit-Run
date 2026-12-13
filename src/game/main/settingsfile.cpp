@@ -54,6 +54,7 @@ const Setting kSettings[] =
     { "RIM",                "0",       "Rim light on characters and cars, 0 (off) to 2. Default 0.35." },
     { "SHADOWS",            "0",       "0 turns off real-time shadows; debug shows the shadow map area (F6)." },
     { "SHADOW_SUN",         "1,-0.8,0", "Sun direction for shadows (the way sunlight travels)." },
+    { "COIN_MAGNET",        "1",       "On-foot coin pick-up range, 1 (original) to 3. Default 1.9." },
     { "DRAW_DISTANCE",      "1.5",     "Draw distance scale, 0.5 to 4. 1 is the original game." },
     { "WIDESCREEN_FOV",     "0",       "0 keeps the original cropped widescreen framing." },
     { "FOV",                "1.0",     "Field of view scale, 0.5 to 2." },

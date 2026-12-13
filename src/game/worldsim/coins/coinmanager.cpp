@@ -13,6 +13,7 @@
 // System Includes
 //========================================
 
+#include <SDL2/SDL.h>
 #include <radmath/matrix.hpp>
 #include <radmath/random.hpp>
 #include <p3d/entity.hpp>
@@ -502,6 +503,23 @@ void CoinManager::AddFlyDownCoin(void)
 /*=============================================================================
 Update the position/animation of all the coins.
 =============================================================================*/
+// Coin magnet: on foot, coins are picked up (and fly to the player) from
+// farther away than the original 2.25 m. SRR2_COIN_MAGNET sets the factor,
+// 1 to 3; 1 is the original game. Height range is unchanged.
+static float OnFootRangeMultiplier()
+{
+    static const float multiplier = [] {
+        const char* setting = SDL_getenv( "SRR2_COIN_MAGNET" );
+        if( setting == NULL || *setting == '\0' )
+        {
+            return 1.9f;
+        }
+        const float value = static_cast<float>( SDL_atof( setting ) );
+        return value < 1.0f ? 1.0f : ( value > 3.0f ? 3.0f : value );
+    }();
+    return multiplier;
+}
+
 void CoinManager::Update( int ElapsedMS )
 {
     float deltaSeconds = (float)ElapsedMS * 0.001f;
@@ -524,7 +542,7 @@ void CoinManager::Update( int ElapsedMS )
             float decaySpin = 0.0f;
             if( c.State != CS_InitialSpawning && c.State != CS_SpawnToCollect && c.State != CS_Collecting && c.State != CS_Collected )
             {
-                CheckCollection( c, avatarPos, isInCar ? IN_CAR_RANGE_MULTIPLIER : 1.0f );
+                CheckCollection( c, avatarPos, isInCar ? IN_CAR_RANGE_MULTIPLIER : OnFootRangeMultiplier() );
             }
             if( c.State == CS_Collecting )
             {
