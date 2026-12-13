@@ -2701,7 +2701,16 @@ void KickAction::Update( float timeins )
     mTime += timeins;
     if(mTime > mContact)
     {
-        mpCharacter->Kick();
+#ifdef RAD_WIN32
+        if( mPunch )
+        {
+            mpCharacter->Punch();
+        }
+        else
+#endif
+        {
+            mpCharacter->Kick();
+        }
         Done();
     }
 }

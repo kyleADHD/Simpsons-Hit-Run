@@ -663,11 +663,21 @@ void Loco::SequenceAction( void )
     mpCharacter->GetController()->ClearIntention();
 
 #ifdef RAD_WIN32
-    if( theIntention == CharacterController::Punch || theIntention == CharacterController::Roll )
+    // Combo hand strike: the game's own quick strike animation, landing the
+    // hit part way through.
+    if( theIntention == CharacterController::Punch )
     {
-        const auto move = theIntention == CharacterController::Punch
-            ? ProceduralMoveAction::Punch : ProceduralMoveAction::Roll;
-        mpCharacter->GetActionController()->SequenceSingleAction( new ProceduralMoveAction( mpCharacter, move ) );
+        Sequencer* pSeq = mpCharacter->GetActionController()->GetNextSequencer();
+        pSeq->BeginSequence();
+        pSeq->AddAction( new PlayAnimationAction( mpCharacter, "hit_switch_quick" ) );
+        pSeq->AddAction( new KickAction( mpCharacter, 0.15f, true ) );
+        pSeq->EndSequence();
+        mpCharacter->GetWalkerLocomotionAction()->StopDriver();
+        return;
+    }
+    if( theIntention == CharacterController::Roll )
+    {
+        mpCharacter->GetActionController()->SequenceSingleAction( new ProceduralMoveAction( mpCharacter, ProceduralMoveAction::Roll ) );
         mpCharacter->GetWalkerLocomotionAction()->StopDriver();
         return;
     }
@@ -881,7 +891,7 @@ void Loco::SequenceAction( void )
 #ifdef RAD_WIN32
 void Loco::StartComboStrike( unsigned now )
 {
-    // Punch, punch, then a kick that hits 1.6 times as hard.
+    // Strike, strike, then a kick that hits 1.6 times as hard.
     constexpr float finisherScale = 1.6f;
     CharacterController* controller = mpCharacter->GetController();
     if( mComboStep >= 2 )
@@ -902,8 +912,8 @@ void Loco::StartComboStrike( unsigned now )
 void Loco::Update( float timeins )
 {
 #ifdef RAD_WIN32
-    constexpr unsigned doubleTapWindowMs = 220;
-    constexpr unsigned comboWindowMs = 450;
+    constexpr unsigned comboWindowMs = 400;   // after a strike ends
+    constexpr unsigned bufferOpensMs = 90;    // presses this soon after a strike starts are ignored
     constexpr unsigned minimumStrikeMs = 80;
     CharacterController* controller = mpCharacter->GetController();
     const unsigned now = radTimeGetMilliseconds();
@@ -924,25 +934,22 @@ void Loco::Update( float timeins )
 
     if( intention == CharacterController::GamepadAttack )
     {
-        if( inCombo )
+        controller->ClearIntention();
+        if( mStriking )
         {
-            // Mid-combo: remember the press for when this strike ends.
-            mAttackBuffered = true;
-            controller->ClearIntention();
+            // One press, once the strike is under way, plays next.
+            if( now - mStrikeStartedAt >= bufferOpensMs )
+            {
+                mAttackBuffered = true;
+            }
         }
-        else if( mAttackPending && now - mAttackPressedAt <= doubleTapWindowMs )
+        else if( !busy )
         {
-            // Two quick presses from a standing start: roll.
-            mAttackPending = false;
-            controller->SetIntention( CharacterController::Roll );
-            return;
-        }
-        else
-        {
-            // First press: wait out the double-tap window before striking.
-            controller->ClearIntention();
-            mAttackPressedAt = now;
-            mAttackPending = true;
+            if( !inCombo )
+            {
+                mComboStep = 0;
+            }
+            StartComboStrike( now );
         }
         return;
     }
@@ -951,13 +958,7 @@ void Loco::Update( float timeins )
     {
         return;
     }
-    if( mAttackPending && now - mAttackPressedAt > doubleTapWindowMs )
-    {
-        mAttackPending = false;
-        mComboStep = 0;
-        StartComboStrike( now );
-    }
-    else if( mAttackBuffered )
+    if( mAttackBuffered )
     {
         mAttackBuffered = false;
         if( !inCombo )

@@ -58,7 +58,7 @@ Press **F12** in game to save a screenshot to `screenshots\` in the game directo
 
 ### Attack combo
 
-On foot, attack strings into a combo: punch, punch, then a kick finisher that hits 1.6 times as hard. A press during a strike is remembered and plays as soon as the strike ends. If you wait more than 0.45 seconds after a strike, the combo starts again from a punch. Two quick presses from a standing start still roll. The mouse attack on the ground uses the same combo as the gamepad; in the air it is still the stomp.
+On foot, attack strings into a combo: two quick hand strikes, then a kick finisher that hits 1.6 times as hard, all using the characters' own animations. The first press strikes at once. One press made once a strike is under way is remembered and plays as soon as that strike ends, so mashing does not queue up a backlog. If you wait more than 0.4 seconds after a strike, the combo starts again. The mouse attack on the ground uses the same combo as the gamepad; in the air it is still the stomp. Dodge is the evasive move; attack no longer rolls on a double tap.
 
 ### Nitro boost
 

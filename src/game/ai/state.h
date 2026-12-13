@@ -147,11 +147,10 @@ public:
 protected:
     unsigned mLastActionFrame;
 #ifdef RAD_WIN32
-    unsigned mAttackPressedAt = 0;
-    bool mAttackPending = false;
-    // Attack combo: punch, punch, kick finisher. A press during a strike is
-    // buffered and continues the combo if the next strike starts within the
-    // combo window after the last one ended.
+    // Attack combo: hand strike, hand strike, kick finisher. The first press
+    // strikes at once. One press made once a strike is under way is kept
+    // and plays when it ends; the combo continues if the next strike starts
+    // within the combo window after the last one ended.
     int mComboStep = 0;
     bool mAttackBuffered = false;
     bool mStriking = false;

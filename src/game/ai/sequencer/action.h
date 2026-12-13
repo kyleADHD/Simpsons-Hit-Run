@@ -749,7 +749,8 @@ class KickAction
 public SlaveAction
 {
 public:
-    KickAction( Character* c, float contact) : mpCharacter(c), mTime(0.0f), mContact(contact) { }
+    KickAction( Character* c, float contact, bool punch = false )
+        : mpCharacter(c), mTime(0.0f), mContact(contact), mPunch(punch) { }
     
     virtual void Update( float timeins );
 
@@ -757,6 +758,7 @@ private:
     Character* mpCharacter;
     float mTime;
     float mContact;
+    bool mPunch;    // land a hand strike (Character::Punch) instead of a kick
 };
 
 #ifdef RAD_WIN32
