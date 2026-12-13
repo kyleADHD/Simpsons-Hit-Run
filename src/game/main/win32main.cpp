@@ -36,6 +36,20 @@
 #include <memory/srrmemory.h>
 
 //========================================
+// Graphics card selection
+//========================================
+// On laptops with both integrated and dedicated graphics, Windows runs
+// programs on the integrated chip unless they ask otherwise. The NVIDIA and
+// AMD drivers look for these two exported values in the executable and run
+// it on the dedicated card when they are set. A per-app choice in Windows'
+// Graphics settings still overrides them.
+extern "C"
+{
+    __declspec( dllexport ) unsigned long NvOptimusEnablement = 0x00000001;
+    __declspec( dllexport ) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
+//========================================
 // Forward Declarations
 //========================================
 static void ProcessCommandLineArguments( int argc, char *argv[] );
